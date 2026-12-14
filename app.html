@@ -198,6 +198,20 @@ function osmBuildingMaterial(tags,id){
  const roughness=material==='glass'?.34:material==='metal'?.48:.72;
  return cachedOsmMaterial(color,roughness,metalness);
 }
+function makeHipRoofGeometry(shape,baseY,roofHeight){
+ const ring=shape.getPoints(1).slice(0,-1);
+ if(ring.length!==4)return null;
+ const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+ const signs=[];for(let i=0;i<4;i++)signs.push(cross(ring[i],ring[(i+1)%4],ring[(i+2)%4]));
+ if(signs.some(v=>Math.abs(v)<1e-7)||!(signs.every(v=>v>0)||signs.every(v=>v<0)))return null;
+ const cx=ring.reduce((s,p)=>s+p.x,0)/4,cy=ring.reduce((s,p)=>s+p.y,0)/4;
+ const positions=[];
+ for(let i=0;i<4;i++){
+  const a=ring[i],b=ring[(i+1)%4];
+  positions.push(a.x,baseY,-a.y,b.x,baseY,-b.y,cx,baseY+roofHeight,-cy);
+ }
+ const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.computeVertexNormals();return geometry;
+}
 function osmRoofMaterial(tags){
  const palette={metal:0x697b82,tiles:0x9a6552,concrete:0x8d9694,slate:0x59656b,grass:0x71866b,thatch:0x9a8258};
  const material=String(tags['roof:material']||'').toLowerCase();
@@ -425,7 +439,10 @@ async function loadOpenStreetMap(){
       const ring=shape.getPoints(1);let added=0;const floorStep=3.2*geoScale,windowHeight=1.25*geoScale,windowDepth=.35*geoScale,windowBase=1.15*geoScale;const floors=Math.max(1,Math.floor(h/floorStep));
       for(let edge=0;edge<ring.length-1&&added<72;edge++){const a=ring[edge],b=ring[edge+1],dx=b.x-a.x,dz=-(b.y-a.y),len=Math.hypot(dx,dz);if(len<.45)continue;const cols=Math.max(1,Math.min(16,Math.floor(len/(3.4*geoScale)))),rows=Math.max(1,Math.min(24,floors));for(let row=0;row<rows&&added<72;row++)for(let col=0;col<cols&&added<72;col++){const t=(col+.5)/cols,pane=new THREE.Mesh(new THREE.BoxGeometry(Math.min(1.5*geoScale,len/cols*.52),windowHeight,windowDepth),windowMat);pane.position.set(a.x+dx*t,windowBase+row*floorStep,-a.y+dz*t);pane.rotation.y=-Math.atan2(dz,dx);osmBuildings.add(pane);added++;}}
       windowCount+=added;
-      const roofGeo=new THREE.ShapeGeometry(shape);roofGeo.rotateX(-Math.PI/2);const roof=new THREE.Mesh(roofGeo,osmRoofMaterial(el.tags));roof.position.y=h+1.2*geoScale;roof.receiveShadow=true;osmBuildings.add(roof);
+      const roofShape=String(el.tags['roof:shape']||'').toLowerCase(),roofHeightRaw=parseOsmMeters(el.tags['roof:height']),roofHeight=Number.isFinite(roofHeightRaw)&&roofHeightRaw>0&&roofHeightRaw<30?roofHeightRaw*geoScale:Math.min(3.5*geoScale,h*.22);
+      const hipGeometry=roofShape==='hipped'?makeHipRoofGeometry(shape,h+1.2*geoScale,roofHeight):null;
+      const roofGeo=hipGeometry||new THREE.ShapeGeometry(shape);if(!hipGeometry)roofGeo.rotateX(-Math.PI/2);
+      const roof=new THREE.Mesh(roofGeo,osmRoofMaterial(el.tags));if(!hipGeometry)roof.position.y=h+1.2*geoScale;roof.receiveShadow=true;osmBuildings.add(roof);
     }if(el.type==='relation')relationCount++;buildingCount++;}catch{skipped++;}
    }
    if(processed%500===0)geoStatus.textContent=`${zone.label}: ${processed.toLocaleString('de-CH')} / ${total.toLocaleString('de-CH')} Objekte verarbeitet …`;
