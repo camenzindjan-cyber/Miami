@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "description": "Zentrale Registry der eigenständigen Miami-3D-GitHub-Workflows. Neue Workflows hier eintragen und im workflow_run-Trigger ergänzen.",
+  "monitoredWorkflows": [
+    {
+      "name": "Miami 3D Control Center",
+      "role": "Prüfung, Browsermatrix und Performance"
+    },
+    {
+      "name": "Deploy Miami 3D mobile test",
+      "role": "Deployment der geprüften Testversion"
+    }
+  ]
+}
