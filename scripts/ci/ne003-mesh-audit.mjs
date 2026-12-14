@@ -21,9 +21,9 @@ export function auditMeshGeometry({positions,indices=null,areaEpsilon=1e-10,weld
   if(id===undefined){id=weldedVertexCount++;welded.set(key,id);}
   weldedIds[i]=id;
  }
- const edgeCounts=new Map(),triangles=new Set();
+ const edgeCounts=new Map(),edgeDirections=new Map(),triangles=new Set();
  let degenerateTriangles=0,duplicateTriangles=0,validTriangles=0;
- const addEdge=(a,b)=>{const k=a<b?a+':'+b:b+':'+a;edgeCounts.set(k,(edgeCounts.get(k)||0)+1);};
+ const addEdge=(a,b)=>{const k=a<b?a+':'+b:b+':'+a;edgeCounts.set(k,(edgeCounts.get(k)||0)+1);edgeDirections.set(k,(edgeDirections.get(k)||0)+(a<b?1:-1));};
  for(let i=0;i+2<source.length;i+=3){
   const tri=source.slice(i,i+3);
   if(!tri.every(validVertex)){issues.push({code:'invalid_triangle_indices',triangle:i/3,indices:tri});continue;}
@@ -42,9 +42,10 @@ export function auditMeshGeometry({positions,indices=null,areaEpsilon=1e-10,weld
   else triangles.add(canonical);
   addEdge(wa,wb);addEdge(wb,wc);addEdge(wc,wa);
  }
- let openEdges=0,nonManifoldEdges=0;
- for(const count of edgeCounts.values()){if(count===1)openEdges++;else if(count>2)nonManifoldEdges++;}
+ let openEdges=0,nonManifoldEdges=0,inconsistentWindingEdges=0;
+ for(const [edge,count] of edgeCounts){if(count===1)openEdges++;else if(count>2)nonManifoldEdges++;else if(count===2&&edgeDirections.get(edge)!==0)inconsistentWindingEdges++;}
  if(openEdges)issues.push({code:'open_edges',count:openEdges});
  if(nonManifoldEdges)issues.push({code:'non_manifold_edges',count:nonManifoldEdges});
- return {status:issues.length?'failed':'passed',vertexCount,weldedVertexCount,triangleCount:Math.floor(source.length/3),validTriangles,openEdges,nonManifoldEdges,duplicateTriangles,degenerateTriangles,weldEpsilon:epsilon,issues};
+ if(inconsistentWindingEdges)issues.push({code:'inconsistent_winding_edges',count:inconsistentWindingEdges});
+ return {status:issues.length?'failed':'passed',vertexCount,weldedVertexCount,triangleCount:Math.floor(source.length/3),validTriangles,openEdges,nonManifoldEdges,inconsistentWindingEdges,duplicateTriangles,degenerateTriangles,weldEpsilon:epsilon,issues};
 }
