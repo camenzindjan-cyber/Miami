@@ -37,6 +37,8 @@ jobs:
       - name: NE-003-Integration erfassen
         id: ne003
         run: node scripts/ci/ne003-status.mjs
+      - name: NE-003-Geometrieprüfungen ausführen
+        run: node --test scripts/ci/ne003-geometry-audit.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: ne003-status
