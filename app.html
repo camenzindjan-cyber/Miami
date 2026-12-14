@@ -330,6 +330,27 @@ function pointInRing(point,ring){
  }
  return inside;
 }
+function interiorPointInRing(ring){
+ if(!Array.isArray(ring)||ring.length<4)return null;
+ const ys=[...new Set(ring.slice(0,-1).map(p=>p.z).filter(Number.isFinite))].sort((a,b)=>a-b);
+ if(ys.length<2)return null;
+ const candidates=[ys.reduce((a,b)=>a+b,0)/ys.length];
+ for(let i=0;i<ys.length-1;i++)if(ys[i+1]-ys[i]>1e-7)candidates.push((ys[i]+ys[i+1])*.5);
+ let best=null;
+ for(const z of candidates){
+  const xs=[];
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+   const a=ring[j],b=ring[i];
+   if((a.z>z)!==(b.z>z))xs.push(a.x+(z-a.z)*(b.x-a.x)/(b.z-a.z));
+  }
+  xs.sort((a,b)=>a-b);
+  for(let i=0;i+1<xs.length;i+=2){
+   const point={x:(xs[i]+xs[i+1])*.5,z};
+   if(xs[i+1]-xs[i]>1e-7&&pointInRing(point,ring)&&(!best||xs[i+1]-xs[i]>best.width))best={point,width:xs[i+1]-xs[i]};
+  }
+ }
+ return best?.point||null;
+}
 function makeOsmBuildingShapes(el){
  const reasons={invalid_coordinates:0,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0,missing_outer:0};
  if(el.type==='way'&&el.geometry?.length>=4){
@@ -407,7 +428,7 @@ async function loadOpenStreetMap(){
   const buildingPartsByParent=new Map(),buildingParents=data.elements.filter(el=>(el.type==='way'||el.type==='relation')&&el.tags?.building),parentFootprints=[];
   // Hauptgebäude-Grundrisse einmalig vorberechnen; Bounding-Boxen reduzieren Punkt-in-Polygon-Tests.
   for(const parent of buildingParents){const result=makeOsmBuildingShapes(parent);for(const shape of result.shapes){const points=shape.getPoints(1).slice(0,-1);if(points.length<3)continue;const ring=points.map(p=>({x:p.x,z:-p.y})),xs=ring.map(p=>p.x),zs=ring.map(p=>p.z);parentFootprints.push({id:parent.id,ring,area:Math.abs(osmRingArea(ring)),minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)});}}
-  for(const part of data.elements){if(!part.tags?.['building:part'])continue;const partResult=makeOsmBuildingShapes(part);if(!partResult.shapes.length)continue;const pts=partResult.shapes[0].getPoints(1).slice(0,-1);if(pts.length<3)continue;const center={x:pts.reduce((v,p)=>v+p.x,0)/pts.length,z:-pts.reduce((v,p)=>v+p.y,0)/pts.length};let best=null;
+  for(const part of data.elements){if(!part.tags?.['building:part'])continue;const partResult=makeOsmBuildingShapes(part);if(!partResult.shapes.length)continue;const pts=partResult.shapes[0].getPoints(1).slice(0,-1);if(pts.length<3)continue;const partRing=pts.map(p=>({x:p.x,z:-p.y})),center=interiorPointInRing(partRing);if(!center)continue;let best=null;
    for(const footprint of parentFootprints){if(center.x<footprint.minX||center.x>footprint.maxX||center.z<footprint.minZ||center.z>footprint.maxZ)continue;if(pointInRing(center,footprint.ring)&&(!best||footprint.area<best.area))best=footprint;}
    if(best){if(!buildingPartsByParent.has(best.id))buildingPartsByParent.set(best.id,[]);buildingPartsByParent.get(best.id).push(part);buildingPartAssignedCount++;}
   }
