@@ -49,6 +49,7 @@ document.addEventListener('DOMContentLoaded',()=>{const m=document.querySelector
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+import { validateRing as auditOsmRing } from './scripts/ci/ne003-geometry-audit.mjs';
 
 const mount=document.querySelector('#scene');
 const isMobile=matchMedia('(max-width: 700px)').matches||((navigator.hardwareConcurrency||8)<=4);
@@ -353,19 +354,7 @@ function osmSegmentsIntersect(a,b,c,d){
  const ab1=cross(a,b,c),ab2=cross(a,b,d),cd1=cross(c,d,a),cd2=cross(c,d,b);
  return (ab1*ab2<0&&cd1*cd2<0)||on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b);
 }
-function validateOsmRing(ring){
- if(!Array.isArray(ring)||ring.length<4)return 'too_few_points';
- for(const p of ring)if(!Number.isFinite(p?.x)||!Number.isFinite(p?.z))return 'invalid_coordinates';
- for(let i=1;i<ring.length;i++)if(Math.hypot(ring[i].x-ring[i-1].x,ring[i].z-ring[i-1].z)<1e-8)return 'duplicate_points';
- if(Math.hypot(ring[0].x-ring[ring.length-1].x,ring[0].z-ring[ring.length-1].z)>1e-5)return 'open_ring';
- if(Math.abs(osmRingArea(ring))<1e-8)return 'zero_area';
- const n=ring.length-1;
- for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
-  if(j===i+1||(i===0&&j===n-1))continue;
-  if(osmSegmentsIntersect(ring[i],ring[i+1],ring[j],ring[j+1]))return 'self_intersection';
- }
- return null;
-}
+function validateOsmRing(ring){ return auditOsmRing(ring); }
 function stitchOsmRing(members){
  // OSM liefert Way-Geometrien; verbundene Endpunkte werden anhand ihrer projizierten Koordinaten zusammengefügt.
  const candidates=members.filter(m=>m.type==='way');
