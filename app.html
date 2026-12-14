@@ -183,17 +183,41 @@ function parseHeight(tags){
  return (kind==='house'?8:kind==='apartments'?18:kind==='commercial'?22:12)*geoScale;
 }
 
+function osmRingArea(ring){
+ let area=0;
+ for(let i=0;i<ring.length-1;i++)area+=ring[i].x*ring[i+1].z-ring[i+1].x*ring[i].z;
+ return area*.5;
+}
+function osmSegmentsIntersect(a,b,c,d){
+ const cross=(p,q,r)=>(q.x-p.x)*(r.z-p.z)-(q.z-p.z)*(r.x-p.x);
+ const on=(p,q,r)=>Math.abs(cross(p,q,r))<1e-9&&r.x>=Math.min(p.x,q.x)-1e-9&&r.x<=Math.max(p.x,q.x)+1e-9&&r.z>=Math.min(p.z,q.z)-1e-9&&r.z<=Math.max(p.z,q.z)+1e-9;
+ const ab1=cross(a,b,c),ab2=cross(a,b,d),cd1=cross(c,d,a),cd2=cross(c,d,b);
+ return (ab1*ab2<0&&cd1*cd2<0)||on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b);
+}
+function validateOsmRing(ring){
+ if(!Array.isArray(ring)||ring.length<4)return false;
+ for(const p of ring)if(!Number.isFinite(p?.x)||!Number.isFinite(p?.z))return false;
+ for(let i=1;i<ring.length;i++)if(Math.hypot(ring[i].x-ring[i-1].x,ring[i].z-ring[i-1].z)<1e-8)return false;
+ if(Math.hypot(ring[0].x-ring[ring.length-1].x,ring[0].z-ring[ring.length-1].z)>1e-5)return false;
+ if(Math.abs(osmRingArea(ring))<1e-8)return false;
+ const n=ring.length-1;
+ for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
+  if(j===i+1||(i===0&&j===n-1))continue;
+  if(osmSegmentsIntersect(ring[i],ring[i+1],ring[j],ring[j+1]))return false;
+ }
+ return true;
+}
 function stitchOsmRing(members){
- // Stitch OSM relation member-way segments by node IDs; preserve geometry coordinates.
- const segments=members.filter(m=>m.type==='way'&&m.geometry?.length>=2).map(m=>({refs:m.geometry.map(p=>p),ids:m.ref,coords:m.geometry.map(p=>projectGeo(p.lat,p.lon))}));
+ // OSM liefert Way-Geometrien; verbundene Endpunkte werden anhand ihrer projizierten Koordinaten zusammengefügt.
+ const segments=members.filter(m=>m.type==='way'&&m.geometry?.length>=2&&m.geometry.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)).map(m=>({coords:m.geometry.map(p=>projectGeo(p.lat,p.lon))}));
  const rings=[];
  while(segments.length){
-  const first=segments.pop(), ring=first.coords.slice(), start=first.geometryStart||null;
-  let changed=true, guard=0;
+  const first=segments.pop(),ring=first.coords.slice();
+  let changed=true,guard=0;
   while(changed&&guard++<segments.length+3){
    changed=false;
    for(let i=0;i<segments.length;i++){
-    const seg=segments[i], a=seg.coords[0], b=seg.coords[seg.coords.length-1], head=ring[0], tail=ring[ring.length-1];
+    const seg=segments[i],a=seg.coords[0],b=seg.coords[seg.coords.length-1],head=ring[0],tail=ring[ring.length-1];
     const close=(p,q)=>Math.abs(p.x-q.x)<1e-7&&Math.abs(p.z-q.z)<1e-7;
     if(close(tail,a)){ring.push(...seg.coords.slice(1));segments.splice(i,1);changed=true;break;}
     if(close(tail,b)){ring.push(...seg.coords.slice(0,-1).reverse());segments.splice(i,1);changed=true;break;}
@@ -201,7 +225,7 @@ function stitchOsmRing(members){
     if(close(head,a)){ring.unshift(...seg.coords.slice(1).reverse());segments.splice(i,1);changed=true;break;}
    }
   }
-  if(ring.length>=4 && Math.hypot(ring[0].x-ring[ring.length-1].x,ring[0].z-ring[ring.length-1].z)<1e-5) rings.push(ring);
+  if(validateOsmRing(ring))rings.push(ring);
  }
  return rings;
 }
@@ -216,7 +240,9 @@ function pointInRing(point,ring){
 }
 function makeOsmBuildingShapes(el){
  if(el.type==='way'&&el.geometry?.length>=4){
+  if(!el.geometry.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180))return [];
   const pts=el.geometry.map(p=>projectGeo(p.lat,p.lon));
+  if(!validateOsmRing(pts))return [];
   const shape=new THREE.Shape();shape.moveTo(pts[0].x,-pts[0].z);
   for(let i=1;i<pts.length;i++)shape.lineTo(pts[i].x,-pts[i].z);
   shape.closePath();return [shape];
@@ -225,12 +251,16 @@ function makeOsmBuildingShapes(el){
   const outer=stitchOsmRing(el.members.filter(m=>m.role==='outer'));
   const inner=stitchOsmRing(el.members.filter(m=>m.role==='inner'));
   if(!outer.length)return [];
-  return outer.map(ring=>{
+  const holesByOuter=outer.map(()=>[]);
+  for(const holeRing of inner){
+   const candidates=outer.map((ring,index)=>({index,area:Math.abs(osmRingArea(ring))})).filter(item=>pointInRing(holeRing[0],outer[item.index])).sort((a,b)=>a.area-b.area);
+   if(candidates.length)holesByOuter[candidates[0].index].push(holeRing);
+  }
+  return outer.map((ring,index)=>{
    const shape=new THREE.Shape();shape.moveTo(ring[0].x,-ring[0].z);
    for(let i=1;i<ring.length;i++)shape.lineTo(ring[i].x,-ring[i].z);
    shape.closePath();
-   for(const holeRing of inner){
-    if(!pointInRing(holeRing[0],ring))continue;
+   for(const holeRing of holesByOuter[index]){
     const hole=new THREE.Path();hole.moveTo(holeRing[0].x,-holeRing[0].z);
     for(let i=1;i<holeRing.length;i++)hole.lineTo(holeRing[i].x,-holeRing[i].z);
     hole.closePath();shape.holes.push(hole);
