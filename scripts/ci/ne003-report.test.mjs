@@ -12,7 +12,7 @@ test("report marks its scope as the currently loaded zone, not a city-wide scan"
 test("CSV contains per-building issue identifiers and escapes JSON safely", () => {
   const report = buildNe003Report({ mesh: { zone: "brickell", buildings: [{ osmId: 123, part: null, issues: [{ code: "open_edges" }] }] } });
   const csv = ne003ReportToCsv(report);
-  assert.match(csv, /mesh,brickell,123/);
+  assert.match(csv, /"mesh","brickell","123"/);
   assert.match(csv, /open_edges/);
   assert.match(csv, /""code"":""open_edges""/);
 });
