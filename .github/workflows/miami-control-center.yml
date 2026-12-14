@@ -72,7 +72,13 @@ jobs:
           import { chromium, firefox, webkit } from 'playwright';
           import { writeFileSync } from 'node:fs';
           const browserType = { chromium, firefox, webkit }[process.env.BROWSER];
-          const launchOptions = { headless: true };\n          if (process.env.BROWSER === 'chromium') launchOptions.args = ['--use-gl=angle', '--use-angle=swiftshader'];\n          if (process.env.BROWSER === 'firefox') {\n            launchOptions.env = { ...process.env, LIBGL_ALWAYS_SOFTWARE: '1', MOZ_WEBRENDER: '1' };\n            launchOptions.firefoxUserPrefs = { 'webgl.disabled': false, 'webgl.force-enabled': true, 'webgl.force-fail-if-major-performance-caveat': false, 'gfx.webrender.software': true };\n          }\n          const browser = await browserType.launch(launchOptions);
+          const launchOptions = { headless: true };
+          if (process.env.BROWSER === 'chromium') launchOptions.args = ['--use-gl=angle', '--use-angle=swiftshader'];
+          if (process.env.BROWSER === 'firefox') {
+            launchOptions.env = { ...process.env, LIBGL_ALWAYS_SOFTWARE: '1', MOZ_WEBRENDER: '1' };
+            launchOptions.firefoxUserPrefs = { 'webgl.disabled': false, 'webgl.force-enabled': true, 'webgl.force-fail-if-major-performance-caveat': false, 'gfx.webrender.software': true };
+          }
+          const browser = await browserType.launch(launchOptions);
           const results = [];
           let failed = false;
           for (const viewport of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'mobile', width: 390, height: 844 }]) {
