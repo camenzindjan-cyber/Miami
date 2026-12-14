@@ -63,7 +63,7 @@ jobs:
         with:
           node-version: 22
       - name: Geometrie-Unit-Tests
-        run: node --test scripts/ci/ne003-geometry-audit.test.mjs
+        run: node --test scripts/ci/ne003-geometry-audit.test.mjs scripts/ci/ne003-roof-geometry.test.mjs
       - name: Geometrie-Testprotokoll sichern
         if: always()
         uses: actions/upload-artifact@v4
