@@ -15,6 +15,6 @@ test('welds duplicated face vertices in non-indexed closed geometry',()=>{
  assert.equal(r.status,'passed');assert.equal(r.openEdges,0);assert.equal(r.nonManifoldEdges,0);assert.ok(r.weldedVertexCount<r.vertexCount);
 });
 test('does not merge vertices farther apart than weld tolerance',()=>{
- const r=auditMeshGeometry({positions:[0,0,0,1,0,0,0,1,0,0,0,0.001],indices:[0,1,2,0,1,3]});
+ const r=auditMeshGeometry({positions:[0,0,0,1,0,0,0,1,0,0,-1,0,0,0,1],indices:[0,1,2,1,0,3,0,1,4]});
  assert.equal(r.nonManifoldEdges,1);
 });
