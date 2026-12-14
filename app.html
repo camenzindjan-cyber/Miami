@@ -195,21 +195,23 @@ function osmSegmentsIntersect(a,b,c,d){
  return (ab1*ab2<0&&cd1*cd2<0)||on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b);
 }
 function validateOsmRing(ring){
- if(!Array.isArray(ring)||ring.length<4)return false;
- for(const p of ring)if(!Number.isFinite(p?.x)||!Number.isFinite(p?.z))return false;
- for(let i=1;i<ring.length;i++)if(Math.hypot(ring[i].x-ring[i-1].x,ring[i].z-ring[i-1].z)<1e-8)return false;
- if(Math.hypot(ring[0].x-ring[ring.length-1].x,ring[0].z-ring[ring.length-1].z)>1e-5)return false;
- if(Math.abs(osmRingArea(ring))<1e-8)return false;
+ if(!Array.isArray(ring)||ring.length<4)return 'too_few_points';
+ for(const p of ring)if(!Number.isFinite(p?.x)||!Number.isFinite(p?.z))return 'invalid_coordinates';
+ for(let i=1;i<ring.length;i++)if(Math.hypot(ring[i].x-ring[i-1].x,ring[i].z-ring[i-1].z)<1e-8)return 'duplicate_points';
+ if(Math.hypot(ring[0].x-ring[ring.length-1].x,ring[0].z-ring[ring.length-1].z)>1e-5)return 'open_ring';
+ if(Math.abs(osmRingArea(ring))<1e-8)return 'zero_area';
  const n=ring.length-1;
  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
   if(j===i+1||(i===0&&j===n-1))continue;
-  if(osmSegmentsIntersect(ring[i],ring[i+1],ring[j],ring[j+1]))return false;
+  if(osmSegmentsIntersect(ring[i],ring[i+1],ring[j],ring[j+1]))return 'self_intersection';
  }
- return true;
+ return null;
 }
 function stitchOsmRing(members){
  // OSM liefert Way-Geometrien; verbundene Endpunkte werden anhand ihrer projizierten Koordinaten zusammengefügt.
- const segments=members.filter(m=>m.type==='way'&&m.geometry?.length>=2&&m.geometry.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)).map(m=>({coords:m.geometry.map(p=>projectGeo(p.lat,p.lon))}));
+ const candidates=members.filter(m=>m.type==='way');
+ const segments=candidates.filter(m=>m.geometry?.length>=2&&m.geometry.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)).map(m=>({coords:m.geometry.map(p=>projectGeo(p.lat,p.lon))}));
+ const rejected={invalid_coordinates:candidates.length-segments.length,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0};
  const rings=[];
  while(segments.length){
   const first=segments.pop(),ring=first.coords.slice();
@@ -225,9 +227,11 @@ function stitchOsmRing(members){
     if(close(head,a)){ring.unshift(...seg.coords.slice(1).reverse());segments.splice(i,1);changed=true;break;}
    }
   }
-  if(validateOsmRing(ring))rings.push(ring);
+  const reason=validateOsmRing(ring);
+  if(reason)rejected[reason]=(rejected[reason]||0)+1;else rings.push(ring);
  }
- return rings;
+ rejected.unjoined_segments+=segments.length;
+ return {rings,rejected};
 }
 function pointInRing(point,ring){
  let inside=false;
@@ -239,24 +243,27 @@ function pointInRing(point,ring){
  return inside;
 }
 function makeOsmBuildingShapes(el){
+ const reasons={invalid_coordinates:0,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0,missing_outer:0};
  if(el.type==='way'&&el.geometry?.length>=4){
-  if(!el.geometry.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180))return [];
-  const pts=el.geometry.map(p=>projectGeo(p.lat,p.lon));
-  if(!validateOsmRing(pts))return [];
+  if(!el.geometry.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)){reasons.invalid_coordinates++;return {shapes:[],reasons};}
+  const pts=el.geometry.map(p=>projectGeo(p.lat,p.lon)),reason=validateOsmRing(pts);
+  if(reason){reasons[reason]=(reasons[reason]||0)+1;return {shapes:[],reasons};}
   const shape=new THREE.Shape();shape.moveTo(pts[0].x,-pts[0].z);
   for(let i=1;i<pts.length;i++)shape.lineTo(pts[i].x,-pts[i].z);
-  shape.closePath();return [shape];
+  shape.closePath();return {shapes:[shape],reasons};
  }
  if(el.type==='relation'&&el.members){
-  const outer=stitchOsmRing(el.members.filter(m=>m.role==='outer'));
-  const inner=stitchOsmRing(el.members.filter(m=>m.role==='inner'));
-  if(!outer.length)return [];
+  const outerResult=stitchOsmRing(el.members.filter(m=>m.role==='outer')),innerResult=stitchOsmRing(el.members.filter(m=>m.role==='inner'));
+  for(const [key,value] of Object.entries(outerResult.rejected))reasons[key]=(reasons[key]||0)+value;
+  for(const [key,value] of Object.entries(innerResult.rejected))reasons[key]=(reasons[key]||0)+value;
+  const outer=outerResult.rings,inner=innerResult.rings;
+  if(!outer.length){reasons.missing_outer++;return {shapes:[],reasons};}
   const holesByOuter=outer.map(()=>[]);
   for(const holeRing of inner){
    const candidates=outer.map((ring,index)=>({index,area:Math.abs(osmRingArea(ring))})).filter(item=>pointInRing(holeRing[0],outer[item.index])).sort((a,b)=>a.area-b.area);
    if(candidates.length)holesByOuter[candidates[0].index].push(holeRing);
   }
-  return outer.map((ring,index)=>{
+  const shapes=outer.map((ring,index)=>{
    const shape=new THREE.Shape();shape.moveTo(ring[0].x,-ring[0].z);
    for(let i=1;i<ring.length;i++)shape.lineTo(ring[i].x,-ring[i].z);
    shape.closePath();
@@ -267,8 +274,9 @@ function makeOsmBuildingShapes(el){
    }
    return shape;
   });
+  return {shapes,reasons};
  }
- return [];
+ reasons.missing_outer++;return {shapes:[],reasons};
 }
 const zones={
  downtown:{label:'Downtown Miami',bbox:'25.755,-80.225,25.795,-80.165',center:{lat:25.775,lon:-80.195}},
@@ -312,7 +320,7 @@ async function loadOpenStreetMap(){
   const buildingMaterials=[0xd8d0c2,0xb8c9ce,0xe4d9c8,0x9eafb7].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.6,metalness:.08}));
   const windowMat=new THREE.MeshStandardMaterial({color:0x315b70,roughness:.24,metalness:.32,emissive:0x07131b});
   const roadMaterial=new THREE.LineBasicMaterial({color:0x303b43,transparent:true,opacity:.9});
-  let buildingCount=0,roadCount=0,skipped=0,relationCount=0,windowCount=0;
+  let buildingCount=0,roadCount=0,skipped=0,relationCount=0,windowCount=0;const geometryDiagnostics={invalid_coordinates:0,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0,missing_outer:0};
   const total=data.elements.length;let processed=0;
   for(const el of data.elements){
    if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');processed++;
@@ -325,7 +333,7 @@ async function loadOpenStreetMap(){
    }
    if(el.type==='way'&&relationMemberWays.has(el.id))continue;
    if((el.type==='way'||el.type==='relation')&&el.tags?.building){
-    const shapes=makeOsmBuildingShapes(el);if(!shapes.length){skipped++;continue;}const h=parseHeight(el.tags);
+    const shapeResult=makeOsmBuildingShapes(el),shapes=shapeResult.shapes;for(const [reason,count] of Object.entries(shapeResult.reasons))geometryDiagnostics[reason]=(geometryDiagnostics[reason]||0)+count;if(!shapes.length){skipped++;continue;}const h=parseHeight(el.tags);
     try{for(const shape of shapes){
       const geometry=new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false,curveSegments:1});geometry.rotateX(-Math.PI/2);geometry.computeVertexNormals();const mesh=new THREE.Mesh(geometry,buildingMaterials[Math.abs(Number(el.id))%buildingMaterials.length]);mesh.position.y=1.2*geoScale;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData={osmId:el.id,building:el.tags.building,heightMeters:Math.round(h/geoScale),zone:zoneKey};osmBuildings.add(mesh);
       // Fassadenfenster auch auf Relation-Multipolygonen; pro Grundriss begrenzt.
@@ -339,7 +347,7 @@ async function loadOpenStreetMap(){
   }
   if(!buildingCount)throw new Error('Keine verwendbaren Gebäude in diesem Stadtbereich gefunden.');
   city.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmLoaded=true;focusZone(zoneKey);
-  geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} Gebäude · ${relationCount} Multipolygone · ${roadCount.toLocaleString('de-CH')} Straßen · ${windowCount.toLocaleString('de-CH')} Fenster · ${skipped} übersprungen${result.cached?' · Cache':''}`;
+  geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} Gebäude · ${relationCount} Multipolygone · ${roadCount.toLocaleString('de-CH')} Straßen · ${windowCount.toLocaleString('de-CH')} Fenster · ${skipped} übersprungen · Geometriefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'}${result.cached?' · Cache':''}`;
   document.querySelector('#status').textContent=`OSM-Daten aktiv · ${zone.label}`;loadButton.textContent='Bereich geladen';
  }catch(error){const message=signal.aborted?(signal.reason==='timeout'?'Zeitüberschreitung nach 55 Sekunden':'Import abgebrochen'):(error?.message||'Unbekannter Fehler');city.visible=true;osmBuildings.visible=false;osmRoads.visible=false;geoStatus.textContent=`${zone.label}: ${message}. Prozedurale Stadt bleibt verfügbar.`;loadButton.textContent='Erneut versuchen';}
  finally{clearTimeout(timeout);osmLoading=false;activeController=null;loadButton.disabled=false;cancelButton.disabled=true;}
