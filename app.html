@@ -371,7 +371,6 @@ async function loadOpenStreetMap(){
       const n1x=hasIncoming?-inZ/inLen:-(outZ/Math.max(outLen,1e-8)),n1z=hasIncoming?inX/inLen:outX/Math.max(outLen,1e-8);
       const n2x=hasOutgoing?-outZ/outLen:n1x,n2z=hasOutgoing?outX/outLen:n1z;
       let mx=n1x+n2x,mz=n1z+n2z,ml=Math.hypot(mx,mz);
-     let mx=n1x+n2x,mz=n1z+n2z,ml=Math.hypot(mx,mz);
      if(!Number.isFinite(ml)||ml<1e-6){mx=n2x;mz=n2z;ml=1;}
      mx/=ml;mz/=ml;
      const denom=Math.abs(mx*n2x+mz*n2z),miter=Math.min(width/Math.max(denom,.4),width*2.5);
