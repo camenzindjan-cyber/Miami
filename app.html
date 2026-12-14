@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Miami 3D — V006</title>
 <style>
-:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;background:#071b2b;font-family:Inter,system-ui,Arial,sans-serif}
-#scene{position:fixed;inset:0;overflow:hidden;touch-action:none;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;min-height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;background:#071b2b;font-family:Inter,system-ui,Arial,sans-serif}
+body{position:fixed;inset:0}#scene{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;touch-action:none;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #hud{position:fixed;left:18px;top:62px;z-index:4;max-width:min(370px,calc(100vw - 36px));max-height:calc(100dvh - 110px);overflow:auto;padding:15px 16px;border:1px solid #ffffff25;border-radius:15px;background:#071827ed;backdrop-filter:blur(12px);box-shadow:0 10px 40px #0005;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 h1{font-size:18px;letter-spacing:.04em;margin:0 0 4px}#sub{font-size:11px;color:#a8c2d4;margin-bottom:13px}
 #status{font-size:11px;color:#8de0ce;margin-bottom:12px}
@@ -70,9 +70,11 @@ document.addEventListener('gesturestart',preventPageGesture,{passive:false});
 document.addEventListener('gesturechange',preventPageGesture,{passive:false});
 if(isMobile){
  controls.enabled=false;
- const pointers=new Map();
+ // iOS Safari: native Touch Events + non-passive handlers prevent page scrolling reliably.
+ const activeTouches=new Map();
  let previousCenter=null,previousPinchDistance=0;
- const centerOf=items=>{const a=[...items.values()];return {x:a.reduce((s,p)=>s+p.x,0)/a.length,y:a.reduce((s,p)=>s+p.y,0)/a.length};};
+ let gestureOnCanvas=false;
+ const centerOf=items=>{const a=[...items.values()];return {x:a.reduce((sum,p)=>sum+p.x,0)/a.length,y:a.reduce((sum,p)=>sum+p.y,0)/a.length};};
  const pinchDistance=items=>{const a=[...items.values()];return a.length<2?0:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);};
  const applyOrbit=(dx,dy)=>{
   const offset=camera.position.clone().sub(controls.target);
@@ -90,20 +92,20 @@ if(isMobile){
   const shift=right.multiplyScalar(-dx*scale).add(up.multiplyScalar(dy*scale));
   camera.position.add(shift);controls.target.add(shift);
  };
- canvas.addEventListener('pointerdown',event=>{
-  if(event.pointerType==='mouse')return;
-  event.preventDefault();canvas.setPointerCapture(event.pointerId);
-  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
-  previousCenter=centerOf(pointers);previousPinchDistance=pinchDistance(pointers);
+ const syncTouches=touches=>{activeTouches.clear();for(const touch of touches)activeTouches.set(touch.identifier,{x:touch.clientX,y:touch.clientY});};
+ canvas.addEventListener('touchstart',event=>{
+  gestureOnCanvas=true;event.preventDefault();syncTouches(event.touches);
+  previousCenter=activeTouches.size?centerOf(activeTouches):null;previousPinchDistance=pinchDistance(activeTouches);
  },{passive:false});
- canvas.addEventListener('pointermove',event=>{
-  if(!pointers.has(event.pointerId))return;
-  event.preventDefault();
-  const prior=pointers.get(event.pointerId);pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
-  const center=centerOf(pointers);
-  if(pointers.size===1)applyOrbit(event.clientX-prior.x,event.clientY-prior.y);
-  else if(pointers.size>=2){
-   const distance=pinchDistance(pointers);
+ canvas.addEventListener('touchmove',event=>{
+  if(!gestureOnCanvas)return;
+  event.preventDefault();syncTouches(event.touches);
+  const center=centerOf(activeTouches);
+  if(activeTouches.size===1&&event.changedTouches.length){
+   const touch=event.changedTouches[0],prior=previousCenter;
+   if(prior)applyOrbit(touch.clientX-prior.x,touch.clientY-prior.y);
+  }else if(activeTouches.size>=2){
+   const distance=pinchDistance(activeTouches);
    if(previousPinchDistance>0&&distance>0){
     const factor=previousPinchDistance/distance;
     const offset=camera.position.clone().sub(controls.target).multiplyScalar(factor);
@@ -115,18 +117,19 @@ if(isMobile){
   }
   previousCenter=center;
  },{passive:false});
- const finishPointer=event=>{
-  if(!pointers.has(event.pointerId))return;
-  pointers.delete(event.pointerId);
-  if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
-  previousCenter=pointers.size?centerOf(pointers):null;
-  previousPinchDistance=pinchDistance(pointers);
+ const finishTouch=event=>{
+  if(!gestureOnCanvas)return;
+  event.preventDefault();syncTouches(event.touches);
+  if(!activeTouches.size){gestureOnCanvas=false;previousCenter=null;previousPinchDistance=0;}
+  else{previousCenter=centerOf(activeTouches);previousPinchDistance=pinchDistance(activeTouches);}
  };
- canvas.addEventListener('pointerup',finishPointer);
- canvas.addEventListener('pointercancel',finishPointer);
- canvas.addEventListener('lostpointercapture',finishPointer);
+ canvas.addEventListener('touchend',finishTouch,{passive:false});
+ canvas.addEventListener('touchcancel',finishTouch,{passive:false});
+ // Safari can dispatch the finishing event outside the canvas after a gesture starts.
+ document.addEventListener('touchmove',event=>{if(gestureOnCanvas)event.preventDefault();},{passive:false,capture:true});
+ document.addEventListener('touchend',finishTouch,{passive:false,capture:true});
+ document.addEventListener('touchcancel',finishTouch,{passive:false,capture:true});
 }
-
 scene.add(new THREE.HemisphereLight(0xd8f1ff,0x68705d,2.0));
 const sun=new THREE.DirectionalLight(0xffe3bd,3.0); sun.position.set(-90,150,80); sun.castShadow=true; sun.shadow.mapSize.set(isMobile?1024:2048,isMobile?1024:2048); sun.shadow.camera.left=-180; sun.shadow.camera.right=180; sun.shadow.camera.top=180; sun.shadow.camera.bottom=-180; scene.add(sun);
 
