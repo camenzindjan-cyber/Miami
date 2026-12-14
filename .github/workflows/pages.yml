@@ -38,3 +38,11 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  workflow_hub:
+    name: Workflow Hub - Deployment erfassen
+    needs: [deploy]
+    uses: ./.github/workflows/miami-workflow-hub.yml
+    permissions:
+      actions: read
+      contents: read
