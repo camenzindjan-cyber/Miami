@@ -53,7 +53,13 @@ renderer.setPixelRatio(renderPixelRatio()); renderer.setSize(innerWidth,innerHei
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.12;
 mount.appendChild(renderer.domElement);
-const controls=new OrbitControls(camera,renderer.domElement); controls.target.set(0,5,0); controls.enableDamping=true; controls.dampingFactor=.06; controls.maxPolarAngle=Math.PI*.48; controls.minDistance=28; controls.maxDistance=330;\n// Mobile: gestures bleiben vollständig auf der 3D-Fläche; kein Scrollen der Safari-Seite.\ncontrols.touches.ONE=THREE.TOUCH.ROTATE; controls.touches.TWO=THREE.TOUCH.DOLLY_PAN;\nrenderer.domElement.style.touchAction='none';\nrenderer.domElement.addEventListener('touchmove',event=>{if(event.cancelable)event.preventDefault();},{passive:false});\nconst preventPageGesture=event=>event.preventDefault();\ndocument.addEventListener('gesturestart',preventPageGesture,{passive:false}); document.addEventListener('gesturechange',preventPageGesture,{passive:false});
+const controls=new OrbitControls(camera,renderer.domElement); controls.target.set(0,5,0); controls.enableDamping=true; controls.dampingFactor=.06; controls.maxPolarAngle=Math.PI*.48; controls.minDistance=28; controls.maxDistance=330;
+// Mobile: gestures bleiben vollständig auf der 3D-Fläche; kein Scrollen der Safari-Seite.
+controls.touches.ONE=THREE.TOUCH.ROTATE; controls.touches.TWO=THREE.TOUCH.DOLLY_PAN;
+renderer.domElement.style.touchAction='none';
+renderer.domElement.addEventListener('touchmove',event=>{if(event.cancelable)event.preventDefault();},{passive:false});
+const preventPageGesture=event=>event.preventDefault();
+document.addEventListener('gesturestart',preventPageGesture,{passive:false}); document.addEventListener('gesturechange',preventPageGesture,{passive:false});
 
 scene.add(new THREE.HemisphereLight(0xd8f1ff,0x68705d,2.0));
 const sun=new THREE.DirectionalLight(0xffe3bd,3.0); sun.position.set(-90,150,80); sun.castShadow=true; sun.shadow.mapSize.set(isMobile?1024:2048,isMobile?1024:2048); sun.shadow.camera.left=-180; sun.shadow.camera.right=180; sun.shadow.camera.top=180; sun.shadow.camera.bottom=-180; scene.add(sun);
