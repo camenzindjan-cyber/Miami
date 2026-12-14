@@ -1,0 +1,132 @@
+name: Miami 3D Workflow Hub
+run-name: Miami 3D Workflow Hub - ${{ github.event_name }} - ${{ github.ref_name }}
+on:
+  workflow_run:
+    workflows:
+      - "Miami 3D Control Center"
+      - "Deploy Miami 3D mobile test"
+    types: [completed]
+    branches: [test/mobile-browser]
+  workflow_dispatch:
+    inputs:
+      history:
+        description: Anzahl der letzten Workflow-Läufe
+        type: choice
+        options: ["10", "25", "50"]
+        default: "25"
+        required: true
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: miami-workflow-hub-${{ github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: false
+jobs:
+  aggregate:
+    name: Workflows zentral erfassen und Berichte erstellen
+    runs-on: ubuntu-latest
+    steps:
+      - name: Registry aus geprüftem Commit laden
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Workflow-Historie sammeln
+        uses: actions/github-script@v7
+        env:
+          HISTORY: ${{ inputs.history || '25' }}
+          TARGET_BRANCH: ${{ github.event.workflow_run.head_branch || 'test/mobile-browser' }}
+        with:
+          script: |
+            const fs = require('fs');
+            const registry = JSON.parse(fs.readFileSync('.github/miami-workflows.json', 'utf8'));
+            const allowed = new Set(registry.monitoredWorkflows.map(w => w.name));
+            const perPage = Number(process.env.HISTORY);
+            const branch = process.env.TARGET_BRANCH;
+            const response = await github.rest.actions.listWorkflowRunsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              branch,
+              per_page: Math.max(10, Math.min(50, perPage))
+            });
+            const runs = response.data.workflow_runs
+              .filter(run => allowed.has(run.name))
+              .slice(0, perPage);
+            const detailed = [];
+            for (const run of runs) {
+              let jobs = [];
+              try {
+                const jobResponse = await github.rest.actions.listJobsForWorkflowRun({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  run_id: run.id,
+                  per_page: 100
+                });
+                jobs = jobResponse.data.jobs.map(job => ({
+                  name: job.name,
+                  status: job.status,
+                  conclusion: job.conclusion,
+                  startedAt: job.started_at,
+                  completedAt: job.completed_at
+                }));
+              } catch (error) {
+                jobs = [{ name: 'Jobdaten nicht verfügbar', status: 'unknown', conclusion: error.message }];
+              }
+              detailed.push({
+                id: run.id,
+                workflow: run.name,
+                runNumber: run.run_number,
+                event: run.event,
+                branch: run.head_branch,
+                commit: run.head_sha,
+                status: run.status,
+                conclusion: run.conclusion,
+                createdAt: run.created_at,
+                updatedAt: run.updated_at,
+                url: run.html_url,
+                jobs
+              });
+            }
+            const report = {
+              project: 'Miami 3D',
+              generatedAt: new Date().toISOString(),
+              branch,
+              registry: registry.monitoredWorkflows,
+              totalRuns: detailed.length,
+              runs: detailed
+            };
+            fs.mkdirSync('workflow-hub', { recursive: true });
+            fs.writeFileSync('workflow-hub/workflow-hub.json', JSON.stringify(report, null, 2));
+            const csvRows = [
+              ['workflow', 'run', 'branch', 'commit', 'status', 'conclusion', 'createdAt', 'url'],
+              ...detailed.map(r => [r.workflow, r.runNumber, r.branch, r.commit, r.status, r.conclusion || '', r.createdAt, r.url])
+            ];
+            const csv = csvRows.map(row => row.map(v => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(',')).join('\n') + '\n';
+            fs.writeFileSync('workflow-hub/workflow-hub.csv', csv);
+            const esc = value => String(value ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+            const rows = detailed.map(r => {
+              const jobRows = r.jobs.map(j => '<li>' + esc(j.name) + ': ' + esc(j.status) + ' / ' + esc(j.conclusion || '—') + '</li>').join('');
+              return '<tr><td><a href="' + esc(r.url) + '">' + esc(r.workflow) + ' #' + esc(r.runNumber) + '</a><ul>' + jobRows + '</ul></td><td>' + esc(r.branch) + '</td><td><code>' + esc(r.commit.slice(0, 8)) + '</code></td><td>' + esc(r.status) + '</td><td>' + esc(r.conclusion || '—') + '</td><td>' + esc(r.createdAt) + '</td></tr>';
+            }).join('');
+            const registryRows = registry.monitoredWorkflows.map(w => '<li><b>' + esc(w.name) + '</b> — ' + esc(w.role) + '</li>').join('');
+            const html = '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Miami 3D Workflow Hub</title><style>body{font:15px system-ui;background:#081522;color:#edf5fb;margin:0;padding:24px}main{max-width:1200px;margin:auto}section{background:#12283a;border-radius:12px;padding:18px;margin:16px 0}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid #365064}a{color:#83baff}code{overflow-wrap:anywhere}li{margin:4px 0}small{color:#b7c8d5}</style><main><h1>Miami 3D — Workflow Hub</h1><p>Aktualisiert: ' + esc(report.generatedAt) + ' · Branch: ' + esc(branch) + '</p><section><h2>Registrierte Workflows</h2><ul>' + registryRows + '</ul><small>Neue eigenständige Workflows müssen in .github/miami-workflows.json und im workflow_run-Trigger eingetragen werden.</small></section><section><h2>Letzte Läufe (' + detailed.length + ')</h2><table><thead><tr><th>Workflow / Jobs</th><th>Branch</th><th>Commit</th><th>Status</th><th>Ergebnis</th><th>Gestartet</th></tr></thead><tbody>' + rows + '</tbody></table></section></main></html>';
+            fs.writeFileSync('workflow-hub/index.html', html);
+            const summary = [
+              '# Miami 3D — Workflow Hub',
+              '',
+              '- Branch: **' + branch + '**',
+              '- Registrierte Workflows: **' + registry.monitoredWorkflows.length + '**',
+              '- Erfasste Läufe: **' + detailed.length + '**',
+              '',
+              '| Workflow | Lauf | Status | Ergebnis |',
+              '|---|---:|---|---|',
+              ...detailed.map(r => '| ' + r.workflow + ' | [' + r.runNumber + '](' + r.url + ') | ' + r.status + ' | ' + (r.conclusion || '—') + ' |')
+            ].join('\n');
+            await core.summary.addRaw(summary).write();
+            core.info('Workflow Hub: ' + detailed.length + ' Läufe aus ' + allowed.size + ' registrierten Workflows erfasst.');
+      - name: Zentrale Berichte als Artefakt sichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: miami-workflow-hub
+          path: workflow-hub/
+          retention-days: 30
