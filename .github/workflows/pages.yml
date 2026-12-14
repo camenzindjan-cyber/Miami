@@ -1,6 +1,8 @@
 name: Deploy Miami 3D mobile test
 on:
-  push:
+  workflow_run:
+    workflows: ["Miami 3D Control Center"]
+    types: [completed]
     branches: [test/mobile-browser]
   workflow_dispatch:
 permissions:
@@ -9,13 +11,17 @@ permissions:
   deployments: write
   id-token: write
 concurrency:
-  group: pages
+  group: pages-test-mobile
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout verified test commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true
@@ -23,6 +29,7 @@ jobs:
         with:
           path: .
   deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
