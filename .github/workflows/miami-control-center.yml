@@ -3,11 +3,7 @@ run-name: Miami 3D - ${{ github.event_name }} - ${{ github.ref_name }}
 on:
   push:
     branches: [test/mobile-browser]
-    paths:
-      - "app.html"
-      - "index.html"
-      - "scripts/ci/**"
-      - ".github/workflows/**"
+    paths: ["app.html", "index.html", "scripts/ci/**", ".github/workflows/**"]
   workflow_dispatch:
     inputs:
       mode:
@@ -25,20 +21,29 @@ concurrency:
   cancel-in-progress: true
 jobs:
   static:
-    name: Statische Projektprüfung
+    name: Statische Prüfung und NE-003-Status
     runs-on: ubuntu-latest
     outputs:
       result: ${{ steps.validate.outcome }}
+      ne003: ${{ steps.ne003.outputs.status }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: HTML-Struktur und JavaScript-Syntax prüfen
+      - name: HTML und JavaScript prüfen
         id: validate
         run: node scripts/ci/validate.mjs
+      - name: NE-003-Integration erfassen
+        id: ne003
+        run: node scripts/ci/ne003-status.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ne003-status
+          path: ne003-status.json
+          retention-days: 30
   browser:
-    name: Browser - ${{ matrix.browser }}
+    name: Browser und Performance - ${{ matrix.browser }}
     needs: static
     runs-on: ubuntu-latest
     strategy:
@@ -50,21 +55,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Installiere Browser-Testwerkzeug
-        run: npm install --no-save playwright
-      - name: Installiere Browser
-        run: npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Starte lokalen Webserver
+      - run: npm install --no-save playwright
+        name: Playwright installieren
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+        name: Browser installieren
+      - name: Lokalen Webserver starten
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 > /tmp/miami-http.log 2>&1 &
-          echo $! > /tmp/miami-http.pid
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:4173/app.html >/dev/null; then exit 0; fi
             sleep 1
           done
           cat /tmp/miami-http.log
           exit 1
-      - name: Browser-Smoke-Tests Desktop und Mobile
+      - name: Browser-Smoke- und Performance-Tests Desktop und Mobile
         env:
           BROWSER: ${{ matrix.browser }}
         run: |
@@ -90,60 +94,91 @@ jobs:
               await frame.locator('canvas').waitFor({ timeout: 30000 });
               const title = await frame.locator('h1').textContent();
               if (!title?.includes('MIAMI 3D')) throw new Error('Anwendungstitel fehlt oder ist unerwartet');
-              await page.waitForTimeout(1200);
+              const performanceMetrics = await frame.locator('body').evaluate(async () => {
+                const nav = performance.getEntriesByType('navigation')[0];
+                const resources = performance.getEntriesByType('resource');
+                const start = performance.now();
+                let frames = 0;
+                await new Promise(resolve => {
+                  const tick = now => { frames++; if (now-start >= 2000) resolve(); else requestAnimationFrame(tick); };
+                  requestAnimationFrame(tick);
+                });
+                const elapsed = performance.now()-start;
+                const memory = performance.memory || null;
+                return {
+                  loadTimeMs: nav ? Math.round(nav.loadEventEnd || nav.domContentLoadedEventEnd || nav.responseEnd) : null,
+                  domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
+                  resourceCount: resources.length,
+                  transferredResourceBytes: resources.reduce((sum,item)=>sum+(item.transferSize||0),0),
+                  sampledFps: Math.round(frames*1000/elapsed),
+                  frameSampleDurationMs: Math.round(elapsed),
+                  jsHeapUsedBytes: memory ? memory.usedJSHeapSize : null,
+                  jsHeapLimitBytes: memory ? memory.jsHeapSizeLimit : null,
+                  heapMetricSupported: !!memory
+                };
+              });
               if (pageErrors.length) throw new Error(pageErrors.join(' | '));
-              results.push({ browser: process.env.BROWSER, viewport: viewport.name, status: 'passed', title: title.trim(), canvas: true, pageErrors });
-            } catch (error) {
+              results.push({ browser:process.env.BROWSER, viewport:viewport.name, status:'passed', title:title.trim(), canvas:true, pageErrors, performance:performanceMetrics });
+            } catch(error) {
               failed = true;
-              results.push({ browser: process.env.BROWSER, viewport: viewport.name, status: 'failed', error: error.message, pageErrors });
+              results.push({ browser:process.env.BROWSER, viewport:viewport.name, status:'failed', error:error.message, pageErrors });
             } finally { await page.close(); }
           }
           await browser.close();
-          writeFileSync('browser-results.json', JSON.stringify({ browser: process.env.BROWSER, results }, null, 2));
-          console.log(JSON.stringify(results, null, 2));
-          if (failed) process.exit(1);
+          writeFileSync('browser-results.json',JSON.stringify({browser:process.env.BROWSER,results},null,2));
+          console.log(JSON.stringify(results,null,2));
+          if(failed) process.exit(1);
           NODE
-      - name: Browser-Ergebnisse sichern
+      - name: Browser- und Performance-Ergebnisse sichern
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: browser-results-${{ matrix.browser }}
           path: browser-results.json
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 30
   report:
-    name: Zentrales Control-Center-Ergebnis
+    name: Zentrales Control-Center und Prüfberichte
     if: always()
     needs: [static, browser]
     runs-on: ubuntu-latest
     steps:
-      - name: Gesamtstatus und HTML-Dashboard erzeugen
+      - uses: actions/download-artifact@v4
+        name: Alle Prüfergebnisse einsammeln
+        with:
+          path: evidence
+      - name: JSON, CSV und HTML Bericht erzeugen
         env:
           STATIC_RESULT: ${{ needs.static.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
+          NE003_STATUS: ${{ needs.static.outputs.ne003 }}
           BRANCH: ${{ github.ref_name }}
           COMMIT: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
         run: |
           mkdir -p report
           node <<'NODE'
-          const fs = require('node:fs');
-          const data = {
-            project: 'Miami 3D',
-            branch: process.env.BRANCH,
-            commit: process.env.COMMIT,
-            event: process.env.EVENT,
-            generatedAt: new Date().toISOString(),
-            checks: { static: process.env.STATIC_RESULT, browserMatrix: process.env.BROWSER_RESULT },
-            releaseReady: process.env.STATIC_RESULT === 'success' && process.env.BROWSER_RESULT === 'success'
-          };
-          fs.writeFileSync('report/miami-workflow-report.json', JSON.stringify(data, null, 2));
-          const rows = Object.entries(data.checks).map(([name, status]) => '<tr><td>'+name+'</td><td>'+status+'</td></tr>').join('');
-          const html = '<!doctype html><meta charset="utf-8"><title>Miami 3D Control Center</title><style>body{font:16px system-ui;background:#071827;color:#eaf4fb;padding:2rem}main{max-width:760px;margin:auto}table{border-collapse:collapse;width:100%}td,th{padding:12px;border-bottom:1px solid #456}code{overflow-wrap:anywhere}.ok{color:#7de0b5}.bad{color:#ff8c8c}</style><main><h1>Miami 3D - Workflow Control Center</h1><p>Branch: '+data.branch+'</p><p>Commit: '+data.commit+'</p><p>Erstellt: '+data.generatedAt+'</p><table><tr><th>Pruefung</th><th>Status</th></tr>'+rows+'</table><h2 class="'+(data.releaseReady?'ok':'bad')+'">'+(data.releaseReady?'Release-Gate bestanden':'Release-Gate nicht bestanden')+'</h2><p>Browserdetails befinden sich in den separaten Browser-Artefakten.</p></main>';
-          fs.writeFileSync('report/index.html', html);
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '# Miami 3D - Control Center\n\n- Branch: '+data.branch+'\n- Commit: '+data.commit+'\n- Statische Pruefung: **'+data.checks.static+'**\n- Browsermatrix: **'+data.checks.browserMatrix+'**\n- Release-Gate: **'+(data.releaseReady?'BESTANDEN':'NICHT BESTANDEN')+'**\n');
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const readJson=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return null}};
+          const walk=d=>{try{return fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)])}catch{return []}};
+          const all=walk('evidence');
+          const nf=all.find(f=>f.endsWith('ne003-status.json'));
+          const br=all.filter(f=>f.endsWith('browser-results.json')).map(readJson).filter(Boolean);
+          const ne003=nf?readJson(nf):{status:process.env.NE003_STATUS||'unknown',note:'NE-003-Statusartefakt nicht verfügbar.'};
+          const checks={static:process.env.STATIC_RESULT,browserMatrix:process.env.BROWSER_RESULT};
+          const perf=br.flatMap(x=>x.results||[]).map(x=>({browser:x.browser,viewport:x.viewport,status:x.status,...(x.performance||{})}));
+          const data={project:'Miami 3D',branch:process.env.BRANCH,commit:process.env.COMMIT,event:process.env.EVENT,generatedAt:new Date().toISOString(),checks,ne003,performance:perf,browserRuns:br,releaseReady:checks.static==='success'&&checks.browserMatrix==='success'};
+          fs.writeFileSync('report/miami-workflow-report.json',JSON.stringify(data,null,2));
+          const csv=[['browser','viewport','status','loadTimeMs','domContentLoadedMs','sampledFps','resourceCount','transferredResourceBytes','jsHeapUsedBytes','heapMetricSupported'],...perf.map(p=>[p.browser,p.viewport,p.status,p.loadTimeMs??'',p.domContentLoadedMs??'',p.sampledFps??'',p.resourceCount??'',p.transferredResourceBytes??'',p.jsHeapUsedBytes??'',p.heapMetricSupported??false])];
+          fs.writeFileSync('report/miami-performance.csv',csv.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n')+'\n');
+          const rows=Object.entries(checks).map(([k,v])=>'<tr><td>'+k+'</td><td>'+v+'</td></tr>').join('');
+          const prows=perf.map(p=>'<tr><td>'+p.browser+'</td><td>'+p.viewport+'</td><td>'+p.status+'</td><td>'+(p.loadTimeMs??'n/a')+'</td><td>'+(p.sampledFps??'n/a')+'</td><td>'+(p.jsHeapUsedBytes??'nicht unterstützt')+'</td></tr>').join('');
+          const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Miami 3D Control Center</title><style>body{font:15px system-ui;background:#071827;color:#eaf4fb;padding:1.2rem}main{max-width:1000px;margin:auto}section{background:#102638;padding:1rem;border-radius:12px;margin:1rem 0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:9px;border-bottom:1px solid #456}code{overflow-wrap:anywhere}.ok{color:#7de0b5}.bad{color:#ff8c8c}</style><main><h1>Miami 3D - Workflow Control Center</h1><section><p>Branch: <code>'+data.branch+'</code></p><p>Commit: <code>'+data.commit+'</code></p><p>Erstellt: '+data.generatedAt+'</p><h2 class="'+(data.releaseReady?'ok':'bad')+'">'+(data.releaseReady?'Pflichtprüfungen bestanden':'Pflichtprüfungen nicht bestanden')+'</h2></section><section><h2>Prüfstatus</h2><table><tr><th>Prüfung</th><th>Status</th></tr>'+rows+'</table><h3>NE-003</h3><p>Status: <b>'+ne003.status+'</b></p><p>'+(ne003.note||'Status aus Repository-Inventur.')+'</p></section><section><h2>Performance</h2><p>FPS ist eine kurze requestAnimationFrame-Stichprobe, kein dauerhafter GPU-Benchmark. Heap-Daten sind browserabhängig.</p><table><tr><th>Browser</th><th>Viewport</th><th>Status</th><th>Load ms</th><th>FPS</th><th>Heap Bytes</th></tr>'+prows+'</table></section></main>';
+          fs.writeFileSync('report/index.html',html);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'# Miami 3D - Control Center\n\n- Branch: '+data.branch+'\n- Commit: '+data.commit+'\n- Statische Prüfung: **'+checks.static+'**\n- Browsermatrix: **'+checks.browserMatrix+'**\n- NE-003: **'+ne003.status+'**\n- Performance-Datensätze: **'+perf.length+'**\n- Release-Gate: **'+(data.releaseReady?'BESTANDEN':'NICHT BESTANDEN')+'**\n');
           NODE
-      - name: Zentrale Berichte veröffentlichen
+      - name: Zentrale Berichte sichern
         if: always()
         uses: actions/upload-artifact@v4
         with:
