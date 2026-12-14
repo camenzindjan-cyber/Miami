@@ -209,7 +209,6 @@ function makeHipRoofGeometry(shape,baseY,roofHeight){
  const mid0={x:(a.x+b.x)/2,y:(a.y+b.y)/2},mid1={x:(c.x+d.x)/2,y:(c.y+d.y)/2};
  const p=(v,y=baseY)=>[v.x,y,-v.y],ridge0=p(mid0,baseY+roofHeight),ridge1=p(mid1,baseY+roofHeight);
  const pos=[];
- const tri=(u,v,w)=>{const uy=v[1]-u[1],uz=v[2]-u[2],vy=w[1]-u[1],vz=w[2]-u[2],normalY=uz*vx(vy,vz)-uy*0;};
  const add=(u,v,w)=>{const ux=v[0]-u[0],uy=v[1]-u[1],uz=v[2]-u[2],vx=w[0]-u[0],vy=w[1]-u[1],vz=w[2]-u[2];if(uz*vx-ux*vz>=0)pos.push(...u,...v,...w);else pos.push(...u,...w,...v);};
  const pa=p(a),pb=p(b),pc=p(c),pd=p(d);
  // Two long roof planes and two triangular hip ends; every face points upward.
