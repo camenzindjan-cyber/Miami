@@ -419,24 +419,36 @@ function openGeoCache(){return new Promise((resolve,reject)=>{if(!('indexedDB' i
 async function cacheGet(key){try{const db=await openGeoCache();if(!db)return null;return await new Promise((resolve,reject)=>{const r=db.transaction('osm','readonly').objectStore('osm').get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}catch{return null;}}
 async function cachePut(key,value){try{const db=await openGeoCache();if(!db)return;await new Promise((resolve,reject)=>{const tx=db.transaction('osm','readwrite');tx.objectStore('osm').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch{/* Cache bleibt optional; Import darf daran nicht scheitern. */}}
 async function fetchOsmZone(zoneKey,signal){
- const zone=zones[zoneKey],cacheKey='v2:'+zoneKey;
+ const zone=zones[zoneKey],cacheKey='v3:'+zoneKey;
  const cached=await cacheGet(cacheKey);if(cached?.elements?.length)return {data:cached,cached:true};
- const query=`[out:json][timeout:50];(way["building"](${zone.bbox});relation["building"](${zone.bbox});way["building:part"](${zone.bbox});relation["building:part"](${zone.bbox});way["highway"](${zone.bbox}););out body geom;`;
- const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];let lastError;
- for(const endpoint of endpoints){
-  geoStatus.textContent=`${zone.label}: verbinde ${new URL(endpoint).hostname} …`;
-  for(const method of ['POST','GET']){
-   try{
-    const url=method==='GET'?endpoint+'?data='+encodeURIComponent(query):endpoint;
-    const response=await fetch(url,{method,headers:method==='POST'?{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}:undefined,body:method==='POST'?'data='+encodeURIComponent(query):undefined,signal,cache:'no-store'});
-    if(!response.ok)throw new Error(`${new URL(endpoint).hostname}: HTTP ${response.status}`);
-    const data=await response.json();if(!Array.isArray(data.elements))throw new Error('Ungültiges Overpass-Datenformat');
-    if(!data.elements.length)throw new Error('Overpass lieferte keine Objekte');
-    await cachePut(cacheKey,data);return {data,cached:false};
-   }catch(error){if(signal.aborted)throw error;lastError=error;}
+ const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+ async function request(query,label){
+  let lastError;
+  for(const endpoint of endpoints){
+   geoStatus.textContent=`${zone.label}: ${label} – ${new URL(endpoint).hostname} …`;
+   for(const method of ['POST','GET']){
+    try{
+     const url=method==='GET'?endpoint+'?data='+encodeURIComponent(query):endpoint;
+     const response=await fetch(url,{method,headers:method==='POST'?{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}:undefined,body:method==='POST'?'data='+encodeURIComponent(query):undefined,signal,cache:'no-store'});
+     if(!response.ok)throw new Error(`${new URL(endpoint).hostname}: HTTP ${response.status}`);
+     const data=await response.json();if(!Array.isArray(data.elements))throw new Error('Ungültiges Overpass-Datenformat');
+     return data;
+    }catch(error){if(signal.aborted)throw error;lastError=error;}
+   }
   }
+  throw lastError||new Error(`${label}: keine Overpass-Antwort`);
  }
- throw lastError||new Error('Keine Overpass-Antwort von den drei Datenservern');
+ const baseQuery=`[out:json][timeout:35];(way["building"](${zone.bbox});relation["building"](${zone.bbox});way["highway"](${zone.bbox}););out body geom;`;
+ const base=await request(baseQuery,'Gebäude und Straßen');
+ if(!base.elements.length)throw new Error('Keine Gebäude- oder Straßendaten empfangen');
+ geoStatus.textContent=`${zone.label}: ${base.elements.length.toLocaleString('de-CH')} Basisobjekte geladen · Gebäudeteile werden nachgeladen …`;
+ const partQuery=`[out:json][timeout:25];(way["building:part"](${zone.bbox});relation["building:part"](${zone.bbox}););out body geom;`;
+ let parts=[];
+ try{const partData=await request(partQuery,'Gebäudeteile');parts=partData.elements||[];}
+ catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Gebäudeteile derzeit nicht verfügbar – Grundgebäude werden weiter geladen`;}
+ const data={elements:[...base.elements,...parts]};
+ await cachePut(cacheKey,data);
+ return {data,cached:false,partsAvailable:parts.length>0};
 }
 function clearGroup(group){while(group.children.length){const obj=group.children[group.children.length-1];group.remove(obj);obj.traverse?.(child=>{child.geometry?.dispose?.();if(Array.isArray(child.material))child.material.forEach(m=>m.dispose?.());else child.material?.dispose?.();});}}
 async function loadOpenStreetMap(){
