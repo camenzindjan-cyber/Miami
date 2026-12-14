@@ -321,14 +321,28 @@ async function loadOpenStreetMap(){
   const windowMat=new THREE.MeshStandardMaterial({color:0x315b70,roughness:.24,metalness:.32,emissive:0x07131b});
   const roadMaterial=new THREE.LineBasicMaterial({color:0x303b43,transparent:true,opacity:.9});
   let buildingCount=0,roadCount=0,skipped=0,relationCount=0,windowCount=0;const geometryDiagnostics={invalid_coordinates:0,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0,missing_outer:0};
+  const roadDiagnostics={invalid_coordinates:0,too_few_points:0,duplicate_points:0,zero_length_segments:0};
   const total=data.elements.length;let processed=0;
   for(const el of data.elements){
    if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');processed++;
    if(el.type==='way'&&el.tags?.highway){
-    const pts=el.geometry||[];if(pts.length<2){skipped++;continue;}const kind=String(el.tags.highway),widthTag=parseFloat(String(el.tags.width||'').replace(/[^\d.]/g,''));
+    const pts=el.geometry||[];
+    if(pts.length<2){roadDiagnostics.too_few_points++;skipped++;continue;}
+    if(!pts.every(p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180)){roadDiagnostics.invalid_coordinates++;skipped++;continue;}
+    const projected=pts.map(p=>projectGeo(p.lat,p.lon));
+    let invalidRoad=false;
+    for(let i=1;i<projected.length;i++){
+     const segmentLength=Math.hypot(projected[i].x-projected[i-1].x,projected[i].z-projected[i-1].z);
+     if(!Number.isFinite(segmentLength)){roadDiagnostics.invalid_coordinates++;invalidRoad=true;break;}
+     if(segmentLength<1e-8){roadDiagnostics.duplicate_points++;invalidRoad=true;break;}
+     if(segmentLength<1e-5){roadDiagnostics.zero_length_segments++;invalidRoad=true;break;}
+    }
+    if(invalidRoad){skipped++;continue;}
+    const kind=String(el.tags.highway),widthTag=parseFloat(String(el.tags.width||'').replace(/[^\\d.]/g,''));
     const fallbackWidth=kind==='motorway'||kind==='trunk'?18:kind==='primary'||kind==='secondary'?12:kind==='tertiary'?9:6;
     const width=Number.isFinite(widthTag)?Math.max(2.5*geoScale,Math.min(24,widthTag)*geoScale/2):fallbackWidth*geoScale/2;
-    const ribbon=[];for(let i=0;i<pts.length;i++){const p=projectGeo(pts[i].lat,pts[i].lon),prev=projectGeo(pts[Math.max(0,i-1)].lat,pts[Math.max(0,i-1)].lon),next=projectGeo(pts[Math.min(pts.length-1,i+1)].lat,pts[Math.min(pts.length-1,i+1)].lon);const dx=next.x-prev.x,dz=next.z-prev.z,len=Math.hypot(dx,dz)||1,nx=-dz/len*width,nz=dx/len*width;ribbon.push(p.x+nx,1.3*geoScale,p.z+nz,p.x-nx,1.3*geoScale,p.z-nz);}
+    const ribbon=[];for(let i=0;i<pts.length;i++){const p=projected[i],prev=projected[Math.max(0,i-1)],next=projected[Math.min(pts.length-1,i+1)];const dx=next.x-prev.x,dz=next.z-prev.z,len=Math.hypot(dx,dz);if(!Number.isFinite(len)||len<1e-8){invalidRoad=true;break;}const nx=-dz/len*width,nz=dx/len*width;ribbon.push(p.x+nx,1.3*geoScale,p.z+nz,p.x-nx,1.3*geoScale,p.z-nz);}
+    if(invalidRoad){roadDiagnostics.zero_length_segments++;skipped++;continue;}
     const indices=[];for(let i=0;i<pts.length-1;i++){const a=i*2;indices.push(a,a+1,a+2,a+1,a+3,a+2);}const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.Float32BufferAttribute(ribbon,3));rg.setIndex(indices);rg.computeVertexNormals();const asphalt=new THREE.Mesh(rg,new THREE.MeshStandardMaterial({color:0x343c42,roughness:.95,side:THREE.DoubleSide}));asphalt.receiveShadow=true;osmRoads.add(asphalt);roadCount++;continue;
    }
    if(el.type==='way'&&relationMemberWays.has(el.id))continue;
@@ -347,7 +361,8 @@ async function loadOpenStreetMap(){
   }
   if(!buildingCount)throw new Error('Keine verwendbaren Gebäude in diesem Stadtbereich gefunden.');
   city.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmLoaded=true;focusZone(zoneKey);
-  geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} Gebäude · ${relationCount} Multipolygone · ${roadCount.toLocaleString('de-CH')} Straßen · ${windowCount.toLocaleString('de-CH')} Fenster · ${skipped} übersprungen · Geometriefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'}${result.cached?' · Cache':''}`;
+  const roadIssues=Object.entries(roadDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine';
+  geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} Gebäude · ${relationCount} Multipolygone · ${roadCount.toLocaleString('de-CH')} Straßen · ${windowCount.toLocaleString('de-CH')} Fenster · ${skipped} übersprungen · Gebäudefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'} · Straßenfehler: ${roadIssues}${result.cached?' · Cache':''}`;
   document.querySelector('#status').textContent=`OSM-Daten aktiv · ${zone.label}`;loadButton.textContent='Bereich geladen';
  }catch(error){const message=signal.aborted?(signal.reason==='timeout'?'Zeitüberschreitung nach 55 Sekunden':'Import abgebrochen'):(error?.message||'Unbekannter Fehler');city.visible=true;osmBuildings.visible=false;osmRoads.visible=false;geoStatus.textContent=`${zone.label}: ${message}. Prozedurale Stadt bleibt verfügbar.`;loadButton.textContent='Erneut versuchen';}
  finally{clearTimeout(timeout);osmLoading=false;activeController=null;loadButton.disabled=false;cancelButton.disabled=true;}
