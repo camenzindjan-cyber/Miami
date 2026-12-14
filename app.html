@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Miami 3D — V006</title>
 <style>
-:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;min-height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;background:#071b2b;font-family:Inter,system-ui,Arial,sans-serif}
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;min-height:100%;overflow:hidden;overscroll-behavior:none;overscroll-behavior-y:none;touch-action:none;background:#071b2b;font-family:Inter,system-ui,Arial,sans-serif}
 body{position:fixed;inset:0}#scene{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;touch-action:none;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#hud{position:fixed;left:18px;top:62px;z-index:4;max-width:min(370px,calc(100vw - 36px));max-height:calc(100dvh - 110px);overflow:auto;padding:15px 16px;border:1px solid #ffffff25;border-radius:15px;background:#071827ed;backdrop-filter:blur(12px);box-shadow:0 10px 40px #0005;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#hud{position:fixed;left:18px;top:62px;z-index:4;max-width:min(370px,calc(100vw - 36px));max-height:calc(100dvh - 110px);overflow:hidden;padding:15px 16px;border:1px solid #ffffff25;border-radius:15px;background:#071827ed;backdrop-filter:blur(12px);box-shadow:0 10px 40px #0005;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 h1{font-size:18px;letter-spacing:.04em;margin:0 0 4px}#sub{font-size:11px;color:#a8c2d4;margin-bottom:13px}
 #status{font-size:11px;color:#8de0ce;margin-bottom:12px}
 .controls{display:flex;flex-wrap:wrap;gap:7px}
@@ -16,7 +16,7 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
 #help{pointer-events:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:9px 13px;border-radius:10px;background:#071827b8;color:#d5e7ef;font-size:11px;text-align:center;white-space:nowrap;max-width:calc(100vw - 24px)}
 #legend{position:fixed;right:16px;top:16px;padding:10px 12px;border-radius:11px;background:#071827b8;color:#cfe0e9;font-size:11px;line-height:1.7}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}
-@media(max-width:600px){#hud{touch-action:pan-y;left:10px;top:58px;width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 150px);padding:12px}#legend{display:none}#help{font-size:10px;white-space:normal;width:calc(100vw - 24px);bottom:max(12px,env(safe-area-inset-bottom))}.controls{gap:8px}.controls button,.controls select{min-height:42px;font-size:14px}}
+@media(max-width:600px){#hud{touch-action:none;left:10px;top:58px;width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 150px);padding:12px}#legend{display:none}#help{font-size:10px;white-space:normal;width:calc(100vw - 24px);bottom:max(12px,env(safe-area-inset-bottom))}.controls{gap:8px}.controls button,.controls select{min-height:42px;font-size:14px}}
 #hudToggle{position:fixed;left:14px;top:max(14px,env(safe-area-inset-top));z-index:10;width:48px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px solid #ffffff65;border-radius:10px;background:#17354a;color:#eaf6ff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 4px 16px #0005;pointer-events:auto}#hudToggle span{display:block;width:22px;height:3px;border-radius:2px;background:#eaf6ff;pointer-events:none}#hud.hidden{display:none}@media(max-width:600px){#hudToggle{left:10px;top:max(10px,env(safe-area-inset-top))}}</style>
 </head>
 <body>
@@ -78,7 +78,7 @@ if(isMobile){
  const syncTouches=touches=>{activeTouches.clear();for(const touch of touches)activeTouches.set(touch.identifier,{x:touch.clientX,y:touch.clientY});};
  const applyOrbit=(dx,dy)=>{
   const offset=camera.position.clone().sub(controls.target),spherical=new THREE.Spherical().setFromVector3(offset);
-  spherical.theta-=dx*.007;spherical.phi=THREE.MathUtils.clamp(spherical.phi+dy*.006,.16,Math.PI*.47);
+  spherical.theta+=dx*.007;spherical.phi=THREE.MathUtils.clamp(spherical.phi-dy*.006,.16,Math.PI*.47);
   camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));camera.lookAt(controls.target);
  };
  const applyPan=(dx,dy)=>{
@@ -87,9 +87,9 @@ if(isMobile){
   const shift=right.multiplyScalar(-dx*scale).add(up.multiplyScalar(dy*scale));
   camera.position.add(shift);controls.target.add(shift);
  };
- const isInterfaceTarget=target=>target instanceof Element&&!!target.closest('#hud,#hudToggle,button,select,input,textarea,a,[role="button"]');
+ const isInterfaceTarget=target=>target instanceof Element&&!!target.closest('button,select,input,textarea,a,[role="button"]');
  document.addEventListener('touchstart',event=>{
-  if(!gestureOnMap&&isInterfaceTarget(event.target))return;
+  if(isInterfaceTarget(event.target))return;
   gestureOnMap=true;event.preventDefault();syncTouches(event.touches);
   previousCenter=activeTouches.size?centerOf(activeTouches):null;previousPinchDistance=pinchDistance(activeTouches);
  },{passive:false,capture:true});
@@ -120,12 +120,8 @@ if(isMobile){
  };
  document.addEventListener('touchend',finishTouch,{passive:false,capture:true});
  document.addEventListener('touchcancel',finishTouch,{passive:false,capture:true});
- // iOS Safari: außerhalb des HUD jede native Seitenbewegung zuverlässig unterbinden.
- // Das HUD bleibt als eigener, begrenzter Scrollbereich bedienbar.
- document.addEventListener('touchmove',event=>{
-  const target=event.target;
-  if(!(target instanceof Element)||!target.closest('#hud'))event.preventDefault();
- },{passive:false,capture:true});
+ // iOS Safari: native Seitenbewegung überall unterbinden; auch freie HUD-Flächen steuern die Kamera.
+ document.addEventListener('touchmove',event=>event.preventDefault(),{passive:false,capture:true});
 }
 scene.add(new THREE.HemisphereLight(0xd8f1ff,0x68705d,2.0));
 const sun=new THREE.DirectionalLight(0xffe3bd,3.0); sun.position.set(-90,150,80); sun.castShadow=true; sun.shadow.mapSize.set(isMobile?1024:2048,isMobile?1024:2048); sun.shadow.camera.left=-180; sun.shadow.camera.right=180; sun.shadow.camera.top=180; sun.shadow.camera.bottom=-180; scene.add(sun);
