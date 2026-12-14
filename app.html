@@ -203,13 +203,20 @@ function osmRoofMaterial(tags){
  const material=String(tags['roof:material']||'').toLowerCase();
  return cachedOsmMaterial(osmTagColor(tags['roof:colour']||tags['roof:color'],palette[material]??0x68777b),.82,material==='metal'?.16:0);
 }
+function parseOsmMeters(value){
+ const raw=String(value??'').trim().toLowerCase();
+ const match=raw.match(/^([0-9]+(?:[.,][0-9]+)?)\s*(m|meter|meters|ft|feet|foot)?$/);
+ if(!match)return NaN;
+ const amount=Number(match[1].replace(',','.'));
+ return match[2]==='ft'||match[2]==='feet'||match[2]==='foot'?amount*.3048:amount;
+}
 function parseHeight(tags){
- const raw=parseFloat(String(tags.height||'').replace(/[^\d.]/g,''));
- if(Number.isFinite(raw)&&raw>2&&raw<500)return raw*geoScale;
- const levels=parseFloat(tags['building:levels']||tags.levels||'');
+ const explicit=parseOsmMeters(tags.height);
+ if(Number.isFinite(explicit)&&explicit>2&&explicit<500)return explicit*geoScale;
+ const levels=parseFloat(String(tags['building:levels']||tags.levels||'').replace(',','.'));
  if(Number.isFinite(levels)&&levels>0&&levels<150)return levels*3.2*geoScale;
  const kind=String(tags.building||'').toLowerCase();
- return (kind==='house'?8:kind==='apartments'?18:kind==='commercial'?22:12)*geoScale;
+ return (kind==='house'?8:kind==='apartments'?18:kind==='commercial'||kind==='office'?22:12)*geoScale;
 }
 
 function osmRingArea(ring){
