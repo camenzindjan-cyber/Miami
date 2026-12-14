@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { auditRoofConnection } from './ne003-roof-connection.mjs';
 
-test('accepts a roof with the intentional small separation offset', () => {
-  const result = auditRoofConnection({ wallTop: 10, roofBase: 10.000525, tolerance: 0.002 });
+test('accepts the intentional 1.5 cm anti-z-fighting roof offset', () => {
+  const result = auditRoofConnection({ wallTop: 10, roofBase: 10.015, tolerance: 0.02 });
   assert.equal(result.status, 'passed');
 });
-test('detects a roof floating above the wall volume', () => {
-  const result = auditRoofConnection({ wallTop: 10, roofBase: 10.05 });
+test('detects a roof floating above the wall volume beyond the 2 cm allowance', () => {
+  const result = auditRoofConnection({ wallTop: 10, roofBase: 10.025 });
   assert.equal(result.status, 'failed');
   assert.equal(result.code, 'roof_wall_gap');
 });
