@@ -19,7 +19,7 @@ for (const file of files) {
     continue;
   }
   const missing = required[file].filter(token => !html.includes(token));
-  const moduleScripts = [...html.matchAll(/<script\\b[^>]*type=["']module["'][^>]*>([\\s\\S]*?)<\\/script>/gi)];
+  const moduleScripts = [...html.matchAll(/<script\b[^>]*type=["']module["'][^>]*>([\s\S]*?)<\/script>/gi)];
   let syntax = "not-applicable";
   if (file === "app.html") {
     if (!moduleScripts.length) {
@@ -27,7 +27,7 @@ for (const file of files) {
       syntax = "missing";
     } else {
       const temp = join(tmpdir(), "miami-inline-module-check.mjs");
-      writeFileSync(temp, moduleScripts.map(match => match[1]).join("\\n"));
+      writeFileSync(temp, moduleScripts.map(match => match[1]).join("\n"));
       const check = spawnSync(process.execPath, ["--check", temp], { encoding: "utf8" });
       unlinkSync(temp);
       syntax = check.status === 0 ? "passed" : "failed";
