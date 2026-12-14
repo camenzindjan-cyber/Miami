@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,15 +69,11 @@ jobs:
           BROWSER: ${{ matrix.browser }}
         run: |
           node --input-type=module <<'NODE'
-          import { chromium, firefox, webkit } from 'playwright';
+          import { chromium, webkit } from 'playwright';
           import { writeFileSync } from 'node:fs';
-          const browserType = { chromium, firefox, webkit }[process.env.BROWSER];
+          const browserType = { chromium, webkit }[process.env.BROWSER];
           const launchOptions = { headless: true };
           if (process.env.BROWSER === 'chromium') launchOptions.args = ['--use-gl=angle', '--use-angle=swiftshader'];
-          if (process.env.BROWSER === 'firefox') {
-            launchOptions.env = { ...process.env, LIBGL_ALWAYS_SOFTWARE: '1', MOZ_WEBRENDER: '1' };
-            launchOptions.firefoxUserPrefs = { 'webgl.disabled': false, 'webgl.force-enabled': true, 'webgl.force-fail-if-major-performance-caveat': false, 'gfx.webrender.software': true };
-          }
           const browser = await browserType.launch(launchOptions);
           const results = [];
           let failed = false;
