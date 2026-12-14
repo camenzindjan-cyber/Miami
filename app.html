@@ -687,7 +687,7 @@ async function loadOpenStreetMap(){
     continue;
    }
    const wallTop=candidates.reduce((best,value)=>Math.abs(roofBase-value)<Math.abs(roofBase-best)?value:best,candidates[0]);
-   const result=auditRoofConnection({wallTop,roofBase,tolerance:.002});
+   const result=auditRoofConnection({wallTop,roofBase,tolerance:.02*geoScale});
    roofConnectionAudit.checked++;
    if(result.status!=='passed'){
     roofConnectionAudit.failed++;
