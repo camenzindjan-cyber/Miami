@@ -187,3 +187,11 @@ jobs:
           name: miami-control-center-report
           path: report/
           retention-days: 30
+
+  workflow_hub:
+    name: Workflow Hub - Gesamthistorie
+    needs: [report]
+    uses: ./.github/workflows/miami-workflow-hub.yml
+    permissions:
+      actions: read
+      contents: read
