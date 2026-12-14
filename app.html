@@ -199,18 +199,24 @@ function osmBuildingMaterial(tags,id){
  return cachedOsmMaterial(color,roughness,metalness);
 }
 function makeHipRoofGeometry(shape,baseY,roofHeight){
- const ring=shape.getPoints(1).slice(0,-1);
- if(ring.length!==4)return null;
- const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
- const signs=[];for(let i=0;i<4;i++)signs.push(cross(ring[i],ring[(i+1)%4],ring[(i+2)%4]));
- if(signs.some(v=>Math.abs(v)<1e-7)||!(signs.every(v=>v>0)||signs.every(v=>v<0)))return null;
- const cx=ring.reduce((s,p)=>s+p.x,0)/4,cy=ring.reduce((s,p)=>s+p.y,0)/4;
- const positions=[];
- for(let i=0;i<4;i++){
-  const a=ring[i],b=ring[(i+1)%4];
-  positions.push(a.x,baseY,-a.y,b.x,baseY,-b.y,cx,baseY+roofHeight,-cy);
- }
- const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.computeVertexNormals();return geometry;
+ const r=shape.getPoints(1).slice(0,-1);if(r.length!==4)return null;
+ const len=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y),dot=(a,b,c)=>(b.x-a.x)*(c.x-b.x)+(b.y-a.y)*(c.y-b.y);
+ const edges=r.map((p,i)=>len(p,r[(i+1)%4]));
+ if(edges.some(v=>v<.5)||Math.abs(edges[0]-edges[2])>Math.max(edges[0],edges[2])*.08||Math.abs(edges[1]-edges[3])>Math.max(edges[1],edges[3])*.08)return null;
+ for(let i=0;i<4;i++){const a=r[i],b=r[(i+1)%4],d=r[(i+3)%4];if(Math.abs(dot(a,b,d))>len(a,b)*len(a,d)*.08)return null;}
+ const shortEven=edges[0]<edges[1];
+ const a=shortEven?r[0]:r[1],b=shortEven?r[1]:r[2],c=shortEven?r[2]:r[3],d=shortEven?r[3]:r[0];
+ const mid0={x:(a.x+b.x)/2,y:(a.y+b.y)/2},mid1={x:(c.x+d.x)/2,y:(c.y+d.y)/2};
+ const p=(v,y=baseY)=>[v.x,y,-v.y],ridge0=p(mid0,baseY+roofHeight),ridge1=p(mid1,baseY+roofHeight);
+ const pos=[];
+ const tri=(u,v,w)=>{const uy=v[1]-u[1],uz=v[2]-u[2],vy=w[1]-u[1],vz=w[2]-u[2],normalY=uz*vx(vy,vz)-uy*0;};
+ const add=(u,v,w)=>{const ux=v[0]-u[0],uy=v[1]-u[1],uz=v[2]-u[2],vx=w[0]-u[0],vy=w[1]-u[1],vz=w[2]-u[2];if(uz*vx-ux*vz>=0)pos.push(...u,...v,...w);else pos.push(...u,...w,...v);};
+ const pa=p(a),pb=p(b),pc=p(c),pd=p(d);
+ // Two long roof planes and two triangular hip ends; every face points upward.
+ add(pa,pb,ridge1);add(pa,ridge1,ridge0);
+ add(pd,ridge0,ridge1);add(pd,ridge1,pc);
+ add(pa,pd,ridge0);add(pb,pc,ridge1);
+ const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geometry.computeVertexNormals();return geometry;
 }
 function makeGableRoofGeometry(shape,baseY,roofHeight){
  const r=shape.getPoints(1).slice(0,-1);if(r.length!==4)return null;
