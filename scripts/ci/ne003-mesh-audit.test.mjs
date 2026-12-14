@@ -18,3 +18,9 @@ test('does not merge vertices farther apart than weld tolerance',()=>{
  const r=auditMeshGeometry({positions:[0,0,0,1,0,0,0,1,0,0,-1,0,0,0,1],indices:[0,1,2,1,0,3,0,1,4]});
  assert.equal(r.nonManifoldEdges,1);
 });
+
+test('detects inconsistent triangle winding on a shared facade edge',()=>{
+ const r=auditMeshGeometry({positions:[0,0,0,1,0,0,0,1,0,1,1,0],indices:[0,1,2,1,2,3]});
+ assert.equal(r.inconsistentWindingEdges,1);
+ assert.ok(r.issues.some(x=>x.code==='inconsistent_winding_edges'));
+});
