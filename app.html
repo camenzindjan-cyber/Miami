@@ -62,12 +62,70 @@ renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.12;
 mount.appendChild(renderer.domElement);
 const controls=new OrbitControls(camera,renderer.domElement); controls.target.set(0,5,0); controls.enableDamping=true; controls.dampingFactor=isMobile ? .085 : .06; controls.rotateSpeed=isMobile ? 1.35 : 1; controls.zoomSpeed=isMobile ? 1.12 : 1; controls.panSpeed=isMobile ? .82 : 1; controls.minPolarAngle=.12; controls.maxPolarAngle=isMobile?Math.PI*.46:Math.PI*.48; controls.minDistance=18; controls.maxDistance=330;
-// Mobile: gestures bleiben vollständig auf der 3D-Fläche; kein Scrollen der Safari-Seite.
-controls.touches.ONE=THREE.TOUCH.ROTATE; controls.touches.TWO=THREE.TOUCH.DOLLY_PAN;
-renderer.domElement.style.touchAction='none';
-renderer.domElement.addEventListener('touchmove',event=>{if(event.cancelable)event.preventDefault();},{passive:false});
+// Mobile: eigene Pointer-Steuerung verhindert Konflikte mit OrbitControls und Safari-Scrollen.
+const canvas=renderer.domElement;
+canvas.style.touchAction='none';
 const preventPageGesture=event=>event.preventDefault();
-document.addEventListener('gesturestart',preventPageGesture,{passive:false}); document.addEventListener('gesturechange',preventPageGesture,{passive:false});
+document.addEventListener('gesturestart',preventPageGesture,{passive:false});
+document.addEventListener('gesturechange',preventPageGesture,{passive:false});
+if(isMobile){
+ controls.enabled=false;
+ const pointers=new Map();
+ let previousCenter=null,previousPinchDistance=0;
+ const centerOf=items=>{const a=[...items.values()];return {x:a.reduce((s,p)=>s+p.x,0)/a.length,y:a.reduce((s,p)=>s+p.y,0)/a.length};};
+ const pinchDistance=items=>{const a=[...items.values()];return a.length<2?0:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);};
+ const applyOrbit=(dx,dy)=>{
+  const offset=camera.position.clone().sub(controls.target);
+  const spherical=new THREE.Spherical().setFromVector3(offset);
+  spherical.theta-=dx*.007;
+  spherical.phi=THREE.MathUtils.clamp(spherical.phi+dy*.006,.16,Math.PI*.47);
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
+  camera.lookAt(controls.target);
+ };
+ const applyPan=(dx,dy)=>{
+  const distance=camera.position.distanceTo(controls.target);
+  const scale=distance/Math.max(1,canvas.clientHeight)*1.35;
+  const right=new THREE.Vector3().setFromMatrixColumn(camera.matrix,0);
+  const up=new THREE.Vector3().setFromMatrixColumn(camera.matrix,1);
+  const shift=right.multiplyScalar(-dx*scale).add(up.multiplyScalar(dy*scale));
+  camera.position.add(shift);controls.target.add(shift);
+ };
+ canvas.addEventListener('pointerdown',event=>{
+  if(event.pointerType==='mouse')return;
+  event.preventDefault();canvas.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  previousCenter=centerOf(pointers);previousPinchDistance=pinchDistance(pointers);
+ },{passive:false});
+ canvas.addEventListener('pointermove',event=>{
+  if(!pointers.has(event.pointerId))return;
+  event.preventDefault();
+  const prior=pointers.get(event.pointerId);pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  const center=centerOf(pointers);
+  if(pointers.size===1)applyOrbit(event.clientX-prior.x,event.clientY-prior.y);
+  else if(pointers.size>=2){
+   const distance=pinchDistance(pointers);
+   if(previousPinchDistance>0&&distance>0){
+    const factor=previousPinchDistance/distance;
+    const offset=camera.position.clone().sub(controls.target).multiplyScalar(factor);
+    const nextDistance=THREE.MathUtils.clamp(offset.length(),controls.minDistance,controls.maxDistance);
+    offset.setLength(nextDistance);camera.position.copy(controls.target).add(offset);
+   }
+   if(previousCenter)applyPan(center.x-previousCenter.x,center.y-previousCenter.y);
+   previousPinchDistance=distance;
+  }
+  previousCenter=center;
+ },{passive:false});
+ const finishPointer=event=>{
+  if(!pointers.has(event.pointerId))return;
+  pointers.delete(event.pointerId);
+  if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
+  previousCenter=pointers.size?centerOf(pointers):null;
+  previousPinchDistance=pinchDistance(pointers);
+ };
+ canvas.addEventListener('pointerup',finishPointer);
+ canvas.addEventListener('pointercancel',finishPointer);
+ canvas.addEventListener('lostpointercapture',finishPointer);
+}
 
 scene.add(new THREE.HemisphereLight(0xd8f1ff,0x68705d,2.0));
 const sun=new THREE.DirectionalLight(0xffe3bd,3.0); sun.position.set(-90,150,80); sun.castShadow=true; sun.shadow.mapSize.set(isMobile?1024:2048,isMobile?1024:2048); sun.shadow.camera.left=-180; sun.shadow.camera.right=180; sun.shadow.camera.top=180; sun.shadow.camera.bottom=-180; scene.add(sun);
