@@ -7,7 +7,7 @@
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071b2b;font-family:Inter,system-ui,Arial,sans-serif}
 #scene{position:fixed;inset:0}canvas{display:block;width:100%;height:100%}
-#hud{position:fixed;left:18px;top:62px;z-index:2;max-width:min(370px,calc(100vw - 36px));padding:15px 16px;border:1px solid #ffffff25;border-radius:15px;background:#071827c9;backdrop-filter:blur(12px);box-shadow:0 10px 40px #0005}
+#hud{position:fixed;left:18px;top:62px;z-index:4;max-width:min(370px,calc(100vw - 36px));max-height:calc(100dvh - 110px);overflow:auto;padding:15px 16px;border:1px solid #ffffff25;border-radius:15px;background:#071827ed;backdrop-filter:blur(12px);box-shadow:0 10px 40px #0005;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 h1{font-size:18px;letter-spacing:.04em;margin:0 0 4px}#sub{font-size:11px;color:#a8c2d4;margin-bottom:13px}
 #status{font-size:11px;color:#8de0ce;margin-bottom:12px}
 .controls{display:flex;flex-wrap:wrap;gap:7px}
@@ -16,8 +16,8 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
 #help{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:9px 13px;border-radius:10px;background:#071827b8;color:#d5e7ef;font-size:11px;text-align:center;white-space:nowrap;max-width:calc(100vw - 24px)}
 #legend{position:fixed;right:16px;top:16px;padding:10px 12px;border-radius:11px;background:#071827b8;color:#cfe0e9;font-size:11px;line-height:1.7}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}
-@media(max-width:600px){#hud{left:10px;top:54px;padding:12px}#legend{display:none}#help{font-size:10px;white-space:normal;width:calc(100vw - 24px)}button{padding:8px}}
-#hudToggle{position:fixed;left:14px;top:14px;z-index:5;width:42px;height:38px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px solid #ffffff45;border-radius:9px;background:#17354a;color:#eaf6ff;cursor:pointer;box-shadow:0 4px 16px #0005}#hudToggle span{display:block;width:19px;height:2px;border-radius:2px;background:#eaf6ff}#hud.hidden{display:none}@media(max-width:600px){#hudToggle{left:10px;top:10px}}</style>
+@media(max-width:600px){#hud{left:10px;top:58px;width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 150px);padding:12px}#legend{display:none}#help{font-size:10px;white-space:normal;width:calc(100vw - 24px);bottom:max(12px,env(safe-area-inset-bottom))}.controls{gap:8px}.controls button,.controls select{min-height:42px;font-size:14px}}
+#hudToggle{position:fixed;left:14px;top:max(14px,env(safe-area-inset-top));z-index:10;width:48px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px solid #ffffff65;border-radius:10px;background:#17354a;color:#eaf6ff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 4px 16px #0005;pointer-events:auto}#hudToggle span{display:block;width:22px;height:3px;border-radius:2px;background:#eaf6ff;pointer-events:none}#hud.hidden{display:none}@media(max-width:600px){#hudToggle{left:10px;top:max(10px,env(safe-area-inset-top))}}</style>
 </head>
 <body>
 <div id="scene"></div>
@@ -413,7 +413,16 @@ for(let i=0;i<12;i++){const c=new THREE.Group();for(let j=0;j<4;j++){const puff=
 let night=false,trafficOn=true,peopleOn=true;
 function setNight(value){night=value;scene.background=new THREE.Color(value?0x08172d:0x9bc6d5);scene.fog.color.copy(scene.background);sun.intensity=value?.42:3;sun.color.set(value?0x8aa8ff:0xffe3bd);scene.children.find(o=>o.isHemisphereLight).intensity=value?.38:2;
  buildingMats.forEach(m=>m.emissive.set(value?0x111a2b:0x000000));glassMat.emissive.set(value?0x10283d:0x000000);document.querySelector('#day').classList.toggle('active',!value);document.querySelector('#night').classList.toggle('active',value);}
-const hudPanel=document.querySelector('#hud'),hudToggle=document.querySelector('#hudToggle');hudToggle.addEventListener('click',()=>{const hidden=hudPanel.classList.toggle('hidden');const label=hidden?'Menü anzeigen':'Menü ausblenden';hudToggle.setAttribute('aria-label',label);hudToggle.title=label;hudToggle.setAttribute('aria-expanded',String(!hidden));});
+const hudPanel=document.querySelector('#hud'),hudToggle=document.querySelector('#hudToggle');
+function setHudOpen(open){
+ hudPanel.classList.toggle('hidden',!open);
+ hudToggle.setAttribute('aria-label',open?'Menü ausblenden':'Menü anzeigen');
+ hudToggle.title=open?'Menü ausblenden':'Menü anzeigen';
+ hudToggle.setAttribute('aria-expanded',String(open));
+}
+hudToggle.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();setHudOpen(hudPanel.classList.contains('hidden'));});
+hudToggle.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setHudOpen(hudPanel.classList.contains('hidden'));}});
+
 document.querySelector('#day').onclick=()=>setNight(false);document.querySelector('#night').onclick=()=>setNight(true);
 document.querySelector('#traffic').onclick=()=>{trafficOn=!trafficOn;vehicles.visible=trafficOn;document.querySelector('#traffic').textContent='Verkehr: '+(trafficOn?'An':'Aus');};
 document.querySelector('#people').onclick=()=>{peopleOn=!peopleOn;pedestrians.visible=peopleOn;document.querySelector('#people').textContent='Passanten: '+(peopleOn?'An':'Aus');};
