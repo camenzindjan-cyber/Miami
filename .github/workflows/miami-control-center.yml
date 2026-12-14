@@ -161,9 +161,9 @@ jobs:
           VIEWPORT_HEIGHT: ${{ matrix.viewport.height }}
         run: |
           node --input-type=module <<'NODE'
-          import { chromium, webkit } from 'playwright';
+          import { chromium, firefox, webkit } from 'playwright';
           import { writeFileSync } from 'node:fs';
-          const browserType = { chromium, webkit }[process.env.BROWSER];
+          const browserType = { chromium, firefox, webkit }[process.env.BROWSER];
           const browser = await browserType.launch({
             headless: true,
             ...(process.env.BROWSER === 'chromium' ? { args: ['--use-gl=angle', '--use-angle=swiftshader'] } : {})
