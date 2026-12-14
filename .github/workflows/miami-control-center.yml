@@ -63,7 +63,7 @@ jobs:
         with:
           node-version: 22
       - name: Geometrie-Unit-Tests
-        run: node --test scripts/ci/ne003-geometry-audit.test.mjs scripts/ci/ne003-roof-geometry.test.mjs scripts/ci/ne003-roof-connection.test.mjs
+        run: node --test scripts/ci/ne003-geometry-audit.test.mjs scripts/ci/ne003-roof-geometry.test.mjs scripts/ci/ne003-roof-connection.test.mjs scripts/ci/ne003-facade-closure.test.mjs
       - name: Geometrie-Testprotokoll sichern
         if: always()
         uses: actions/upload-artifact@v4
@@ -277,7 +277,7 @@ jobs:
             footprintRingAudit: 'implemented_unit_tests',
             meshTopologyAudit: 'implemented_unit_tests_and_app_mesh_integration',
             roofWallConnectionAudit: 'implemented_app_runtime_audit_and_unit_tests',
-            facadeClosureAudit: 'not_implemented',
+            facadeClosureAudit: 'implemented_extrusion_side_triangle_coverage_audit_and_unit_tests',
             osmSemanticGeodataAudit: 'not_implemented',
             fullCityBuildingScan: 'not_performed'
           };
@@ -296,7 +296,7 @@ jobs:
           const checkRows = Object.entries(checks).map(([name,status]) => '<tr><td>'+esc(name)+'</td><td>'+esc(status)+'</td></tr>').join('');
           const perfRows = performance.map(item => '<tr><td>'+esc(item.browser)+'</td><td>'+esc(item.viewport)+'</td><td>'+esc(item.status)+'</td><td>'+esc(item.loadTimeMs ?? 'n/a')+'</td><td>'+esc(item.sampledFps ?? 'n/a')+'</td><td>'+esc(item.jsHeapUsedBytes ?? 'nicht unterstützt')+'</td></tr>').join('');
           const capabilityRows = Object.entries(capabilities).map(([name,status]) => '<tr><td>'+esc(name)+'</td><td>'+esc(status)+'</td></tr>').join('');
-          const html = '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Miami 3D Control Center</title><style>body{font:15px system-ui;background:#071827;color:#eaf4fb;padding:1.2rem}main{max-width:1100px;margin:auto}section{background:#102638;padding:1rem;border-radius:12px;margin:1rem 0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:9px;border-bottom:1px solid #456}code{overflow-wrap:anywhere}.ok{color:#7de0b5}.bad{color:#ff8c8c}</style><main><h1>Miami 3D - paralleles Control Center</h1><section><p>Branch: <code>'+esc(data.branch)+'</code></p><p>Commit: <code>'+esc(data.commit)+'</code></p><p>Erstellt: '+esc(data.generatedAt)+'</p><h2 class="'+(data.releaseReady?'ok':'bad')+'">'+(data.releaseReady?'Alle Pflichtprüfungen bestanden':'Mindestens eine Pflichtprüfung nicht bestanden')+'</h2></section><section><h2>Prüfstatus</h2><table><tr><th>Prüfung</th><th>Status</th></tr>'+checkRows+'</table><h3>NE-003-Inventur</h3><p>'+esc(inventory.status)+' — '+esc(inventory.note || '')+'</p></section><section><h2>Browser und Performance</h2><p>FPS ist eine 2-Sekunden-requestAnimationFrame-Stichprobe. Sie ist kein GPU-Benchmark. JS-Heap ist browserabhängig; GPU-/Geräte-RAM wird nicht gemessen.</p><table><tr><th>Browser</th><th>Viewport</th><th>Status</th><th>Load ms</th><th>FPS</th><th>JS-Heap Bytes</th></tr>'+perfRows+'</table></section><section><h2>Prüfabdeckung und offene Module</h2><table><tr><th>Modul</th><th>Status</th></tr>'+capabilityRows+'</table><p>Die Dach-Wand-Anschlussprüfung ist in der Laufzeit integriert und durch Unit-Tests abgedeckt. Eine eigenständige Fassadenverschlussprüfung, semantische OSM-Geodatenprüfung und ein vollständiger Gebäudescann sind noch nicht implementiert bzw. ausgeführt.</p></section></main>';
+          const html = '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Miami 3D Control Center</title><style>body{font:15px system-ui;background:#071827;color:#eaf4fb;padding:1.2rem}main{max-width:1100px;margin:auto}section{background:#102638;padding:1rem;border-radius:12px;margin:1rem 0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:9px;border-bottom:1px solid #456}code{overflow-wrap:anywhere}.ok{color:#7de0b5}.bad{color:#ff8c8c}</style><main><h1>Miami 3D - paralleles Control Center</h1><section><p>Branch: <code>'+esc(data.branch)+'</code></p><p>Commit: <code>'+esc(data.commit)+'</code></p><p>Erstellt: '+esc(data.generatedAt)+'</p><h2 class="'+(data.releaseReady?'ok':'bad')+'">'+(data.releaseReady?'Alle Pflichtprüfungen bestanden':'Mindestens eine Pflichtprüfung nicht bestanden')+'</h2></section><section><h2>Prüfstatus</h2><table><tr><th>Prüfung</th><th>Status</th></tr>'+checkRows+'</table><h3>NE-003-Inventur</h3><p>'+esc(inventory.status)+' — '+esc(inventory.note || '')+'</p></section><section><h2>Browser und Performance</h2><p>FPS ist eine 2-Sekunden-requestAnimationFrame-Stichprobe. Sie ist kein GPU-Benchmark. JS-Heap ist browserabhängig; GPU-/Geräte-RAM wird nicht gemessen.</p><table><tr><th>Browser</th><th>Viewport</th><th>Status</th><th>Load ms</th><th>FPS</th><th>JS-Heap Bytes</th></tr>'+perfRows+'</table></section><section><h2>Prüfabdeckung und offene Module</h2><table><tr><th>Modul</th><th>Status</th></tr>'+capabilityRows+'</table><p>Die Dach-Wand-Anschlussprüfung ist in der Laufzeit integriert und durch Unit-Tests abgedeckt. Die Fassadenprüfung kontrolliert die erwartete Seitenflächen-Triangulierung der Extrusionskörper; sie ist kein pixelbasierter Sichttest. Semantische OSM-Geodatenprüfung und vollständiger Gebäudescann über alle Stadtgebiete sind noch nicht implementiert bzw. ausgeführt.</p></section></main>';
           fs.writeFileSync('report/index.html', html);
           const summary = [
             '# Miami 3D — paralleles Control Center','',
@@ -306,7 +306,7 @@ jobs:
             '- Browser-/Performance-Datensätze: **'+performance.length+'**',
             '- Release-Gate: **'+(data.releaseReady?'BESTANDEN':'NICHT BESTANDEN')+'**',
             '- Dach-Wand-Anschlussprüfung: **in App integriert und Unit-getestet**',
-            '- Eigenständige Fassadenverschlussprüfung: **nicht implementiert**',
+            '- Fassadenprüfung: **Seitenflächen-Triangulierung implementiert und Unit-getestet; kein pixelbasierter Sichttest**',
             '- Semantisches OSM-Audit: **nicht implementiert**',
             '- Vollständiger Gebäude-Scan: **nicht ausgeführt**'
           ].join('\n');
