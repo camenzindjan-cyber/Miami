@@ -4,7 +4,6 @@ on:
     workflows: ["Miami 3D Control Center"]
     types: [completed]
     branches: [test/mobile-browser]
-  workflow_dispatch:
 permissions:
   contents: read
   pages: write
@@ -15,21 +14,22 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout verified test commit
+      - name: Checkout exactly the verified test commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true
-      - uses: actions/upload-pages-artifact@v3
+      - name: Publish verified test artifact
+        uses: actions/upload-pages-artifact@v3
         with:
           path: .
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.conclusion == 'success'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
