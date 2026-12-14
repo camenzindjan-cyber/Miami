@@ -443,15 +443,20 @@ async function fetchOsmZone(zoneKey,signal){
   }
   throw lastError||new Error(`${label}: keine Overpass-Antwort`);
  }
- const baseQuery=`[out:json][timeout:35];(way["building"](${zone.bbox});relation["building"](${zone.bbox});way["highway"](${zone.bbox}););out body geom;`;
- const base=await request(baseQuery,'Gebäude und Straßen');
- if(!base.elements.length)throw new Error('Keine Gebäude- oder Straßendaten empfangen');
- geoStatus.textContent=`${zone.label}: ${base.elements.length.toLocaleString('de-CH')} Basisobjekte geladen · Gebäudeteile werden nachgeladen …`;
- const partQuery=`[out:json][timeout:25];(way["building:part"](${zone.bbox});relation["building:part"](${zone.bbox}););out body geom;`;
+ const baseQuery=`[out:json][timeout:30];(way["building"](${zone.bbox});relation["building"](${zone.bbox}););out body geom;`;
+ const base=await request(baseQuery,'Grundgebäude');
+ const buildings=base.elements.filter(el=>el.tags?.building);
+ if(!buildings.length)throw new Error('Der Server lieferte keine verwendbaren Grundgebäude');
+ geoStatus.textContent=`${zone.label}: ${buildings.length.toLocaleString('de-CH')} Grundgebäude geladen · Straßen werden nachgeladen …`;
+ let roads=[];
+ try{const roadQuery=`[out:json][timeout:20];way["highway"](${zone.bbox});out body geom;`;const roadData=await request(roadQuery,'Straßennetz');roads=roadData.elements||[];}
+ catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Straßennetz nicht verfügbar – Gebäude werden weiter geladen`;}
+ geoStatus.textContent=`${zone.label}: ${buildings.length.toLocaleString('de-CH')} Gebäude · ${roads.length.toLocaleString('de-CH')} Straßen · Gebäudeteile werden nachgeladen …`;
+ const partQuery=`[out:json][timeout:20];(way["building:part"](${zone.bbox});relation["building:part"](${zone.bbox}););out body geom;`;
  let parts=[];
  try{const partData=await request(partQuery,'Gebäudeteile');parts=partData.elements||[];}
- catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Gebäudeteile derzeit nicht verfügbar – Grundgebäude werden weiter geladen`;}
- const data={elements:[...base.elements,...parts]};
+ catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Gebäudeteile nicht verfügbar – Grundgebäude bleiben erhalten`;}
+ const data={elements:[...buildings,...roads,...parts]};
  await cachePut(cacheKey,data);
  return {data,cached:false,partsAvailable:parts.length>0};
 }
