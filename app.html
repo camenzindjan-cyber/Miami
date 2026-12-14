@@ -382,6 +382,7 @@ async function loadOpenStreetMap(){
   clearGroup(osmBuildings);clearGroup(osmRoads);
   const buildingMaterials=[0xd8d0c2,0xb8c9ce,0xe4d9c8,0x9eafb7].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.6,metalness:.08}));
   const windowMat=new THREE.MeshStandardMaterial({color:0x315b70,roughness:.24,metalness:.32,emissive:0x07131b});
+  const windowMatrices=[],windowDummy=new THREE.Object3D(),windowGeometry=new THREE.BoxGeometry(1,1,1);
   const roadMaterial=new THREE.LineBasicMaterial({color:0x303b43,transparent:true,opacity:.9});
   let buildingCount=0,roadCount=0,skipped=0,relationCount=0,windowCount=0;const geometryDiagnostics={invalid_coordinates:0,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0,missing_outer:0};
   const roadDiagnostics={invalid_coordinates:0,too_few_points:0,duplicate_points:0,zero_length_segments:0};
@@ -450,7 +451,7 @@ async function loadOpenStreetMap(){
       const geometry=new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false,curveSegments:1});geometry.rotateX(-Math.PI/2);geometry.computeVertexNormals();const mesh=new THREE.Mesh(geometry,osmBuildingMaterial(el.tags,el.id));mesh.position.y=1.2*geoScale;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData={osmId:el.id,building:el.tags.building,heightMeters:Math.round(h/geoScale),zone:zoneKey};osmBuildings.add(mesh);
       // Fassadenfenster auch auf Relation-Multipolygonen; pro Grundriss begrenzt.
       const ring=shape.getPoints(1);let added=0;const floorStep=3.2*geoScale,windowHeight=1.25*geoScale,windowDepth=.35*geoScale,windowBase=1.15*geoScale;const floors=Math.max(1,Math.floor(h/floorStep));
-      for(let edge=0;edge<ring.length-1&&added<72;edge++){const a=ring[edge],b=ring[edge+1],dx=b.x-a.x,dz=-(b.y-a.y),len=Math.hypot(dx,dz);if(len<.45)continue;const cols=Math.max(1,Math.min(16,Math.floor(len/(3.4*geoScale)))),rows=Math.max(1,Math.min(24,floors));for(let row=0;row<rows&&added<72;row++)for(let col=0;col<cols&&added<72;col++){const t=(col+.5)/cols,pane=new THREE.Mesh(new THREE.BoxGeometry(Math.min(1.5*geoScale,len/cols*.52),windowHeight,windowDepth),windowMat);pane.position.set(a.x+dx*t,windowBase+row*floorStep,-a.y+dz*t);pane.rotation.y=-Math.atan2(dz,dx);osmBuildings.add(pane);added++;}}
+      for(let edge=0;edge<ring.length-1&&added<72;edge++){const a=ring[edge],b=ring[edge+1],dx=b.x-a.x,dz=-(b.y-a.y),len=Math.hypot(dx,dz);if(len<.45)continue;const cols=Math.max(1,Math.min(16,Math.floor(len/(3.4*geoScale)))),rows=Math.max(1,Math.min(24,floors));for(let row=0;row<rows&&added<72;row++)for(let col=0;col<cols&&added<72;col++){const t=(col+.5)/cols;windowDummy.position.set(a.x+dx*t,windowBase+row*floorStep,-a.y+dz*t);windowDummy.rotation.set(0,-Math.atan2(dz,dx),0);windowDummy.scale.set(Math.min(1.5*geoScale,len/cols*.52),windowHeight,windowDepth);windowDummy.updateMatrix();windowMatrices.push(windowDummy.matrix.clone());added++;}}
       windowCount+=added;
       const roofShape=String(el.tags['roof:shape']||'').toLowerCase(),roofHeightRaw=parseOsmMeters(el.tags['roof:height']),roofHeight=Number.isFinite(roofHeightRaw)&&roofHeightRaw>0&&roofHeightRaw<30?roofHeightRaw*geoScale:Math.min(3.5*geoScale,h*.22);
       const roofBase=h+1.2*geoScale;
@@ -461,6 +462,8 @@ async function loadOpenStreetMap(){
    }
    if(processed%500===0)geoStatus.textContent=`${zone.label}: ${processed.toLocaleString('de-CH')} / ${total.toLocaleString('de-CH')} Objekte verarbeitet …`;
   }
+  // Fenster in begrenzte InstancedMesh-Batches bündeln: gleicher Look bei deutlich weniger Draw Calls.
+  for(let offset=0;offset<windowMatrices.length;offset+=4096){const count=Math.min(4096,windowMatrices.length-offset),batch=new THREE.InstancedMesh(windowGeometry,windowMat,count);for(let i=0;i<count;i++)batch.setMatrixAt(i,windowMatrices[offset+i]);batch.instanceMatrix.needsUpdate=true;batch.castShadow=false;batch.receiveShadow=true;batch.computeBoundingSphere();osmBuildings.add(batch);}
   if(!buildingCount)throw new Error('Keine verwendbaren Gebäude in diesem Stadtbereich gefunden.');
   city.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmLoaded=true;focusZone(zoneKey);
   const roadIssues=Object.entries(roadDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine';
