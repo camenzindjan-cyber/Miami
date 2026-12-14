@@ -120,6 +120,12 @@ if(isMobile){
  };
  document.addEventListener('touchend',finishTouch,{passive:false,capture:true});
  document.addEventListener('touchcancel',finishTouch,{passive:false,capture:true});
+ // iOS Safari: außerhalb des HUD jede native Seitenbewegung zuverlässig unterbinden.
+ // Das HUD bleibt als eigener, begrenzter Scrollbereich bedienbar.
+ document.addEventListener('touchmove',event=>{
+  const target=event.target;
+  if(!(target instanceof Element)||!target.closest('#hud'))event.preventDefault();
+ },{passive:false,capture:true});
 }
 scene.add(new THREE.HemisphereLight(0xd8f1ff,0x68705d,2.0));
 const sun=new THREE.DirectionalLight(0xffe3bd,3.0); sun.position.set(-90,150,80); sun.castShadow=true; sun.shadow.mapSize.set(isMobile?1024:2048,isMobile?1024:2048); sun.shadow.camera.left=-180; sun.shadow.camera.right=180; sun.shadow.camera.top=180; sun.shadow.camera.bottom=-180; scene.add(sun);
