@@ -78,7 +78,7 @@ if(isMobile){
  const syncTouches=touches=>{activeTouches.clear();for(const touch of touches)activeTouches.set(touch.identifier,{x:touch.clientX,y:touch.clientY});};
  const applyOrbit=(dx,dy)=>{
   const offset=camera.position.clone().sub(controls.target),spherical=new THREE.Spherical().setFromVector3(offset);
-  spherical.theta-=dx*.007;spherical.phi=THREE.MathUtils.clamp(spherical.phi-dy*.006,.16,Math.PI*.47);
+  spherical.theta+=dx*.007;spherical.phi=THREE.MathUtils.clamp(spherical.phi+dy*.006,.16,Math.PI*.47);
   camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));camera.lookAt(controls.target);
  };
  const applyPan=(dx,dy)=>{
