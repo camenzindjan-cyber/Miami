@@ -188,14 +188,14 @@ function cachedOsmMaterial(color,roughness=.72,metalness=.04){
  return osmMaterialCache.get(key);
 }
 function osmBuildingMaterial(tags,id){
- const kind=String(tags.building||'').toLowerCase(),material=String(tags['building:material']||'').toLowerCase();
+ const kind=String(tags.building||'').toLowerCase(),material=String(tags['building:facade:material']||tags['building:material']||'').toLowerCase();
  const materialPalette={glass:0x8daeb5,concrete:0xb8c0bd,plaster:0xd8d0c2,brick:0xa96f5a,stone:0xb7ad9b,wood:0x967b5d,metal:0x879398};
  const kindPalette={commercial:0xb8c7c8,office:0xb8c7c8,apartments:0xd4c9b8,residential:0xd4c9b8,retail:0xd9c5a9,hotel:0xcbbda9,house:0xd9cbb5};
  const fallback=kindPalette[kind]??0xc9c9bd;
  const base=materialPalette[material]??fallback;
- const color=osmTagColor(tags['building:colour']||tags.colour,base);
+ const color=osmTagColor(tags['building:facade:colour']||tags['building:colour']||tags.colour,base);
  const metalness=material==='glass'||material==='metal'?.24:(kind==='commercial'||kind==='office'?.12:.035);
- const roughness=material==='glass'?.34:material==='metal'?.48:.72;
+ const roughness=material==='glass'?.24:material==='metal'?.42:.72;
  return cachedOsmMaterial(color,roughness,metalness);
 }
 function makeHipRoofGeometry(shape,baseY,roofHeight){
