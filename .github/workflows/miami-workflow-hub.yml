@@ -1,12 +1,7 @@
 name: Miami 3D Workflow Hub
 run-name: Miami 3D Workflow Hub - ${{ github.event_name }} - ${{ github.ref_name }}
 on:
-  workflow_run:
-    workflows:
-      - "Miami 3D Control Center"
-      - "Deploy Miami 3D mobile test"
-    types: [completed]
-    branches: [test/mobile-browser]
+  workflow_call:
   workflow_dispatch:
     inputs:
       history:
@@ -19,7 +14,7 @@ permissions:
   actions: read
   contents: read
 concurrency:
-  group: miami-workflow-hub-${{ github.event.workflow_run.head_branch || github.ref }}
+  group: miami-workflow-hub-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   aggregate:
@@ -29,13 +24,13 @@ jobs:
       - name: Registry aus geprüftem Commit laden
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Workflow-Historie sammeln
         uses: actions/github-script@v7
         env:
           HISTORY: ${{ inputs.history || '25' }}
-          TARGET_BRANCH: ${{ github.event.workflow_run.head_branch || 'test/mobile-browser' }}
+          TARGET_BRANCH: ${{ github.ref_name }}
         with:
           script: |
             const fs = require('fs');
