@@ -38,6 +38,14 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
 </script>
+<script>
+(()=>{const status=()=>document.querySelector('#status'),diag=()=>document.querySelector('#diag');
+const show=(kind,message)=>{const t=String(message||'Unbekannter Fehler').slice(0,240);if(status())status().textContent=kind+': '+t;if(diag())diag().textContent='Diagnose: '+kind;};
+window.addEventListener('error',e=>{if(e.message)show('JavaScript-Fehler',e.message);else if(e.target&&e.target.tagName==='SCRIPT')show('Modul-Ladefehler','Three.js/OrbitControls konnten nicht geladen werden');},true);
+window.addEventListener('unhandledrejection',e=>show('Ladefehler',e.reason?.message||e.reason||'Promise abgelehnt'));
+document.addEventListener('DOMContentLoaded',()=>{const m=document.querySelector('script[type="module"]');if(m)m.addEventListener('error',()=>show('Modul-Ladefehler','Three.js oder OrbitControls nicht erreichbar'));});
+})();
+</script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
