@@ -338,15 +338,19 @@ async function loadOpenStreetMap(){
      if(segmentLength<1e-5){roadDiagnostics.zero_length_segments++;invalidRoad=true;break;}
     }
     if(invalidRoad){skipped++;continue;}
-    const kind=String(el.tags.highway),widthTag=parseFloat(String(el.tags.width||'').replace(/[^\\d.]/g,''));
+     const kind=String(el.tags.highway),widthTag=parseFloat(String(el.tags.width||'').replace(/[^\d.]/g,''));
     const fallbackWidth=kind==='motorway'||kind==='trunk'?18:kind==='primary'||kind==='secondary'?12:kind==='tertiary'?9:6;
     const width=Number.isFinite(widthTag)?Math.max(2.5*geoScale,Math.min(24,widthTag)*geoScale/2):fallbackWidth*geoScale/2;
     const ribbon=[];for(let i=0;i<pts.length;i++){
      const p=projected[i],prev=projected[Math.max(0,i-1)],next=projected[Math.min(pts.length-1,i+1)];
      const inX=p.x-prev.x,inZ=p.z-prev.z,outX=next.x-p.x,outZ=next.z-p.z;
-     const inLen=Math.hypot(inX,inZ),outLen=Math.hypot(outX,outZ);
-     if(!Number.isFinite(inLen)||!Number.isFinite(outLen)||inLen<1e-8||outLen<1e-8){invalidRoad=true;break;}
-     const n1x=-inZ/inLen,n1z=inX/inLen,n2x=-outZ/outLen,n2z=outX/outLen;
+      const inLen=Math.hypot(inX,inZ),outLen=Math.hypot(outX,outZ);
+      if(!Number.isFinite(inLen)||!Number.isFinite(outLen)||(i>0&&inLen<1e-8)||(i<projected.length-1&&outLen<1e-8)){invalidRoad=true;break;}
+      // Endpunkte erhalten die Normale des einzigen angrenzenden Segments.
+      const hasIncoming=i>0,hasOutgoing=i<projected.length-1;
+      const n1x=hasIncoming?-inZ/inLen:-(outZ/Math.max(outLen,1e-8)),n1z=hasIncoming?inX/inLen:outX/Math.max(outLen,1e-8);
+      const n2x=hasOutgoing?-outZ/outLen:n1x,n2z=hasOutgoing?outX/outLen:n1z;
+      let mx=n1x+n2x,mz=n1z+n2z,ml=Math.hypot(mx,mz);
      let mx=n1x+n2x,mz=n1z+n2z,ml=Math.hypot(mx,mz);
      if(!Number.isFinite(ml)||ml<1e-6){mx=n2x;mz=n2z;ml=1;}
      mx/=ml;mz/=ml;
