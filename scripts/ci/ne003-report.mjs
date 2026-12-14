@@ -18,7 +18,6 @@ export function buildNe003Report({ mesh = null, facade = null, roof = null } = {
 export function ne003ReportToCsv(report) {
   const rows = [["audit", "zone", "osmId", "part", "code", "details"]];
   for (const item of report.reports || []) {
-    const audit = item === report.reports.find(x => x === item) ? "" : "";
     const name = item.buildings ? "mesh" : item.missingTriangles != null ? "facade" : "roof";
     const issues = item.buildings || item.issues || [];
     for (const issue of issues) {
