@@ -174,6 +174,25 @@ const metersPerLongitudeDegree=111320*Math.cos(osmCenter.lat*Math.PI/180);
 function projectGeo(lat,lon){
  return {x:(lon-osmCenter.lon)*metersPerLongitudeDegree*geoScale,z:-(lat-osmCenter.lat)*111320*geoScale};
 }
+const osmMaterialCache=new Map();
+const osmNamedColors={white:0xe7e4dc,beige:0xd8c4a6,cream:0xe5d7bd,ivory:0xe8dfc9,gray:0x9ca7a8,grey:0x9ca7a8,lightgray:0xb9c2c0,lightgrey:0xb9c2c0,brown:0x92765f,red:0xa65c50,terracotta:0xb66d55,blue:0x7898a8,green:0x829681,yellow:0xd5c18c,black:0x454b4d};
+function osmTagColor(value,fallback){
+ const key=String(value||'').trim().toLowerCase();
+ if(/^#[0-9a-f]{6}$/.test(key))return Number.parseInt(key.slice(1),16);
+ if(/^#[0-9a-f]{3}$/.test(key))return Number.parseInt(key.slice(1).split('').map(ch=>ch+ch).join(''),16);
+ return osmNamedColors[key]??fallback;
+}
+function cachedOsmMaterial(color,roughness=.72,metalness=.04){
+ const key=color+':'+roughness+':'+metalness;
+ if(!osmMaterialCache.has(key))osmMaterialCache.set(key,new THREE.MeshStandardMaterial({color,roughness,metalness}));
+ return osmMaterialCache.get(key);
+}
+function osmBuildingMaterial(tags,id){
+ const kind=String(tags.building||'').toLowerCase();
+ const defaults=kind==='commercial'||kind==='office'?0xb8c7c8:kind==='apartments'||kind==='residential'?0xd4c9b8:kind==='retail'||kind==='shop'?0xd9c5a9:0xc9c9bd;
+ const color=osmTagColor(tags['building:colour']||tags.colour,defaults);
+ return cachedOsmMaterial(color,.62,kind==='commercial'||kind==='office'?.12:.035);
+}
 function parseHeight(tags){
  const raw=parseFloat(String(tags.height||'').replace(/[^\d.]/g,''));
  if(Number.isFinite(raw)&&raw>2&&raw<500)return raw*geoScale;
@@ -384,12 +403,12 @@ async function loadOpenStreetMap(){
    if((el.type==='way'||el.type==='relation')&&el.tags?.building){
     const shapeResult=makeOsmBuildingShapes(el),shapes=shapeResult.shapes;for(const [reason,count] of Object.entries(shapeResult.reasons))geometryDiagnostics[reason]=(geometryDiagnostics[reason]||0)+count;if(!shapes.length){skipped++;continue;}const h=parseHeight(el.tags);
     try{for(const shape of shapes){
-      const geometry=new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false,curveSegments:1});geometry.rotateX(-Math.PI/2);geometry.computeVertexNormals();const mesh=new THREE.Mesh(geometry,buildingMaterials[Math.abs(Number(el.id))%buildingMaterials.length]);mesh.position.y=1.2*geoScale;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData={osmId:el.id,building:el.tags.building,heightMeters:Math.round(h/geoScale),zone:zoneKey};osmBuildings.add(mesh);
+      const geometry=new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false,curveSegments:1});geometry.rotateX(-Math.PI/2);geometry.computeVertexNormals();const mesh=new THREE.Mesh(geometry,osmBuildingMaterial(el.tags,el.id));mesh.position.y=1.2*geoScale;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData={osmId:el.id,building:el.tags.building,heightMeters:Math.round(h/geoScale),zone:zoneKey};osmBuildings.add(mesh);
       // Fassadenfenster auch auf Relation-Multipolygonen; pro Grundriss begrenzt.
       const ring=shape.getPoints(1);let added=0;const floorStep=3.2*geoScale,windowHeight=1.25*geoScale,windowDepth=.35*geoScale,windowBase=1.15*geoScale;const floors=Math.max(1,Math.floor(h/floorStep));
       for(let edge=0;edge<ring.length-1&&added<72;edge++){const a=ring[edge],b=ring[edge+1],dx=b.x-a.x,dz=-(b.y-a.y),len=Math.hypot(dx,dz);if(len<.45)continue;const cols=Math.max(1,Math.min(16,Math.floor(len/(3.4*geoScale)))),rows=Math.max(1,Math.min(24,floors));for(let row=0;row<rows&&added<72;row++)for(let col=0;col<cols&&added<72;col++){const t=(col+.5)/cols,pane=new THREE.Mesh(new THREE.BoxGeometry(Math.min(1.5*geoScale,len/cols*.52),windowHeight,windowDepth),windowMat);pane.position.set(a.x+dx*t,windowBase+row*floorStep,-a.y+dz*t);pane.rotation.y=-Math.atan2(dz,dx);osmBuildings.add(pane);added++;}}
       windowCount+=added;
-      const roofGeo=new THREE.ShapeGeometry(shape);roofGeo.rotateX(-Math.PI/2);const roof=new THREE.Mesh(roofGeo,new THREE.MeshStandardMaterial({color:0x68777b,roughness:.82}));roof.position.y=h+1.2*geoScale;roof.receiveShadow=true;osmBuildings.add(roof);
+      const roofGeo=new THREE.ShapeGeometry(shape);roofGeo.rotateX(-Math.PI/2);const roof=new THREE.Mesh(roofGeo,cachedOsmMaterial(osmTagColor(el.tags['roof:colour']||el.tags['roof:material'],0x68777b),.82,0));roof.position.y=h+1.2*geoScale;roof.receiveShadow=true;osmBuildings.add(roof);
     }if(el.type==='relation')relationCount++;buildingCount++;}catch{skipped++;}
    }
    if(processed%500===0)geoStatus.textContent=`${zone.label}: ${processed.toLocaleString('de-CH')} / ${total.toLocaleString('de-CH')} Objekte verarbeitet …`;
