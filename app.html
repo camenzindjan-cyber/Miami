@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Miami 3D — V006</title>
 <style>
-:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071b2b;font-family:Inter,system-ui,Arial,sans-serif}
-#scene{position:fixed;inset:0}canvas{display:block;width:100%;height:100%}
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;background:#071b2b;font-family:Inter,system-ui,Arial,sans-serif}
+#scene{position:fixed;inset:0;overflow:hidden;touch-action:none;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #hud{position:fixed;left:18px;top:62px;z-index:4;max-width:min(370px,calc(100vw - 36px));max-height:calc(100dvh - 110px);overflow:auto;padding:15px 16px;border:1px solid #ffffff25;border-radius:15px;background:#071827ed;backdrop-filter:blur(12px);box-shadow:0 10px 40px #0005;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 h1{font-size:18px;letter-spacing:.04em;margin:0 0 4px}#sub{font-size:11px;color:#a8c2d4;margin-bottom:13px}
 #status{font-size:11px;color:#8de0ce;margin-bottom:12px}
@@ -34,7 +34,7 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
   </div>
 </section>
 <div id="legend"><div><span class="dot" style="background:#54c8bd"></span>Wasser / Biscayne Bay</div><div><span class="dot" style="background:#e9c7a1"></span>Stadtgebiet</div><div><span class="dot" style="background:#f4a261"></span>Bewegter Verkehr</div></div>
-<div id="help">Maus: drehen · Scrollen: zoomen · Rechts ziehen: verschieben · Touch: 1 Finger drehen / 2 Finger zoomen · Datenabruf benötigt Internet</div>
+<div id="help">Maus: drehen · Scrollen: zoomen · Rechts ziehen: verschieben · Touch: 1 Finger drehen · 2 Finger zoomen/verschieben · Seiten-Scrollen deaktiviert · Datenabruf benötigt Internet</div>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
 </script>
@@ -53,7 +53,7 @@ renderer.setPixelRatio(renderPixelRatio()); renderer.setSize(innerWidth,innerHei
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.12;
 mount.appendChild(renderer.domElement);
-const controls=new OrbitControls(camera,renderer.domElement); controls.target.set(0,5,0); controls.enableDamping=true; controls.dampingFactor=.06; controls.maxPolarAngle=Math.PI*.48; controls.minDistance=28; controls.maxDistance=330;
+const controls=new OrbitControls(camera,renderer.domElement); controls.target.set(0,5,0); controls.enableDamping=true; controls.dampingFactor=.06; controls.maxPolarAngle=Math.PI*.48; controls.minDistance=28; controls.maxDistance=330;\n// Mobile: gestures bleiben vollständig auf der 3D-Fläche; kein Scrollen der Safari-Seite.\ncontrols.touches.ONE=THREE.TOUCH.ROTATE; controls.touches.TWO=THREE.TOUCH.DOLLY_PAN;\nrenderer.domElement.style.touchAction='none';\nrenderer.domElement.addEventListener('touchmove',event=>{if(event.cancelable)event.preventDefault();},{passive:false});\nconst preventPageGesture=event=>event.preventDefault();\ndocument.addEventListener('gesturestart',preventPageGesture,{passive:false}); document.addEventListener('gesturechange',preventPageGesture,{passive:false});
 
 scene.add(new THREE.HemisphereLight(0xd8f1ff,0x68705d,2.0));
 const sun=new THREE.DirectionalLight(0xffe3bd,3.0); sun.position.set(-90,150,80); sun.castShadow=true; sun.shadow.mapSize.set(isMobile?1024:2048,isMobile?1024:2048); sun.shadow.camera.left=-180; sun.shadow.camera.right=180; sun.shadow.camera.top=180; sun.shadow.camera.bottom=-180; scene.add(sun);
