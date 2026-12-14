@@ -17,11 +17,11 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
 #legend{position:fixed;right:16px;top:16px;padding:10px 12px;border-radius:11px;background:#071827b8;color:#cfe0e9;font-size:11px;line-height:1.7}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}
 @media(max-width:600px){#hud{left:10px;top:54px;padding:12px}#legend{display:none}#help{font-size:10px;white-space:normal;width:calc(100vw - 24px)}button{padding:8px}}
-#hudToggle{position:fixed;right:18px;bottom:76px;z-index:5;border:1px solid #ffffff45;border-radius:9px;background:#17354a;color:#eaf6ff;padding:8px 12px;font-size:12px;cursor:pointer;box-shadow:0 4px 16px #0005}#hud.hidden{display:none}@media(max-width:600px){#hudToggle{right:12px;bottom:78px;left:auto;top:auto}}</style>
+#hudToggle{position:fixed;left:min(330px,calc(100vw - 70px));top:74px;z-index:5;width:42px;height:38px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px solid #ffffff45;border-radius:9px;background:#17354a;color:#eaf6ff;cursor:pointer;box-shadow:0 4px 16px #0005}#hudToggle span{display:block;width:19px;height:2px;border-radius:2px;background:#eaf6ff}#hud.hidden{display:none}@media(max-width:600px){#hudToggle{left:min(320px,calc(100vw - 60px));top:66px}}</style>
 </head>
 <body>
 <div id="scene"></div>
-<button id="hudToggle" type="button" aria-controls="hud" aria-expanded="true">Menü ausblenden</button>
+<button id="hudToggle" type="button" aria-label="Menü ausblenden" title="Menü ausblenden" aria-controls="hud" aria-expanded="true"><span></span><span></span><span></span></button>
 <section id="hud">
   <h1>MIAMI 3D</h1>
   <div id="sub">MIAMI REALTIME CITY · GEOGRAPHIC SCALE · MULTI-ZONE · V006</div>
@@ -322,7 +322,7 @@ for(let i=0;i<12;i++){const c=new THREE.Group();for(let j=0;j<4;j++){const puff=
 let night=false,trafficOn=true,peopleOn=true;
 function setNight(value){night=value;scene.background=new THREE.Color(value?0x08172d:0x9bc6d5);scene.fog.color.copy(scene.background);sun.intensity=value?.42:3;sun.color.set(value?0x8aa8ff:0xffe3bd);scene.children.find(o=>o.isHemisphereLight).intensity=value?.38:2;
  buildingMats.forEach(m=>m.emissive.set(value?0x111a2b:0x000000));glassMat.emissive.set(value?0x10283d:0x000000);document.querySelector('#day').classList.toggle('active',!value);document.querySelector('#night').classList.toggle('active',value);}
-const hudPanel=document.querySelector('#hud'),hudToggle=document.querySelector('#hudToggle');hudToggle.addEventListener('click',()=>{const hidden=hudPanel.classList.toggle('hidden');hudToggle.textContent=hidden?'Menü anzeigen':'Menü ausblenden';hudToggle.setAttribute('aria-expanded',String(!hidden));});
+const hudPanel=document.querySelector('#hud'),hudToggle=document.querySelector('#hudToggle');hudToggle.addEventListener('click',()=>{const hidden=hudPanel.classList.toggle('hidden');const label=hidden?'Menü anzeigen':'Menü ausblenden';hudToggle.setAttribute('aria-label',label);hudToggle.title=label;hudToggle.setAttribute('aria-expanded',String(!hidden));});
 document.querySelector('#day').onclick=()=>setNight(false);document.querySelector('#night').onclick=()=>setNight(true);
 document.querySelector('#traffic').onclick=()=>{trafficOn=!trafficOn;vehicles.visible=trafficOn;document.querySelector('#traffic').textContent='Verkehr: '+(trafficOn?'An':'Aus');};
 document.querySelector('#people').onclick=()=>{peopleOn=!peopleOn;pedestrians.visible=peopleOn;document.querySelector('#people').textContent='Passanten: '+(peopleOn?'An':'Aus');};
