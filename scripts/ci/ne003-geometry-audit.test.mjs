@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {validateRing,auditBuildingFootprint} from "./ne003-geometry-audit.mjs";
+const valid=[{x:0,z:0},{x:10,z:0},{x:10,z:10},{x:0,z:10},{x:0,z:0}];
+test("accepts a closed valid footprint",()=>assert.equal(validateRing(valid),null));
+test("rejects open ring",()=>assert.equal(validateRing(valid.slice(0,-1)),"open_ring"));
+test("rejects duplicate consecutive points",()=>assert.equal(validateRing([valid[0],valid[1],valid[1],valid[3],valid[0]]),"duplicate_points"));
+test("rejects invalid coordinates",()=>assert.equal(validateRing([{x:0,z:0},{x:NaN,z:0},{x:1,z:1},{x:0,z:0}]),"invalid_coordinates"));
+test("rejects zero-area ring",()=>assert.equal(validateRing([{x:0,z:0},{x:1,z:1},{x:2,z:2},{x:0,z:0}]),"zero_area"));
+test("rejects self-intersecting bow-tie",()=>assert.equal(validateRing([{x:0,z:0},{x:10,z:10},{x:0,z:10},{x:10,z:0},{x:0,z:0}]),"self_intersection"));
+test("reports footprint and hole issues by building id",()=>{const r=auditBuildingFootprint({id:"fixture-1",outerRing:valid,holes:[valid.slice(0,-1)]});assert.equal(r.id,"fixture-1");assert.equal(r.status,"failed");assert.equal(r.issues[0].code,"open_ring");});
