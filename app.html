@@ -322,6 +322,26 @@ async function loadOpenStreetMap(){
   const roadMaterial=new THREE.LineBasicMaterial({color:0x303b43,transparent:true,opacity:.9});
   let buildingCount=0,roadCount=0,skipped=0,relationCount=0,windowCount=0;const geometryDiagnostics={invalid_coordinates:0,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0,missing_outer:0};
   const roadDiagnostics={invalid_coordinates:0,too_few_points:0,duplicate_points:0,zero_length_segments:0};
+   // Gemeinsame OSM-Knoten zunächst nur diagnostizieren; keine unsicheren Kreuzungsflächen erzeugen.
+   const roadNodeUses=new Map(),junctionDiagnostics={sharedNodes:0,sameLevelCandidates:0,gradeSeparated:0,missingNodeIds:0};
+   for(const way of data.elements){
+    if(way.type!=='way'||!way.tags?.highway)continue;
+    if(!Array.isArray(way.nodes)){junctionDiagnostics.missingNodeIds++;continue;}
+    const level=String(way.tags.layer??'0'),bridge=way.tags.bridge&&way.tags.bridge!=='no',tunnel=way.tags.tunnel&&way.tags.tunnel!=='no';
+    for(const nodeId of way.nodes){
+     if(nodeId==null)continue;
+     let uses=roadNodeUses.get(nodeId);if(!uses){uses=[];roadNodeUses.set(nodeId,uses);}
+     uses.push({wayId:way.id,level,bridge:!!bridge,tunnel:!!tunnel});
+    }
+   }
+   for(const uses of roadNodeUses.values()){
+    const distinct=new Map(uses.map(use=>[use.wayId,use]));
+    if(distinct.size<2)continue;
+    junctionDiagnostics.sharedNodes++;
+    const levels=new Set([...distinct.values()].map(use=>use.level));
+    const gradeSeparated=[...distinct.values()].some(use=>use.bridge||use.tunnel)||levels.size>1;
+    if(gradeSeparated)junctionDiagnostics.gradeSeparated++;else junctionDiagnostics.sameLevelCandidates++;
+   }
   const total=data.elements.length;let processed=0;
   for(const el of data.elements){
    if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');processed++;
@@ -378,7 +398,7 @@ async function loadOpenStreetMap(){
   if(!buildingCount)throw new Error('Keine verwendbaren Gebäude in diesem Stadtbereich gefunden.');
   city.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmLoaded=true;focusZone(zoneKey);
   const roadIssues=Object.entries(roadDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine';
-  geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} Gebäude · ${relationCount} Multipolygone · ${roadCount.toLocaleString('de-CH')} Straßen · ${windowCount.toLocaleString('de-CH')} Fenster · ${skipped} übersprungen · Gebäudefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'} · Straßenfehler: ${roadIssues}${result.cached?' · Cache':''}`;
+  geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} Gebäude · ${relationCount} Multipolygone · ${roadCount.toLocaleString('de-CH')} Straßen · ${windowCount.toLocaleString('de-CH')} Fenster · ${skipped} übersprungen · Gebäudefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'} · Straßenfehler: ${roadIssues} · OSM-Knoten: ${junctionDiagnostics.sharedNodes} gemeinsam, ${junctionDiagnostics.sameLevelCandidates} Kreuzungskandidaten, ${junctionDiagnostics.gradeSeparated} höhengetrennt, ${junctionDiagnostics.missingNodeIds} ohne Knotennummern${result.cached?' · Cache':''}`;
   document.querySelector('#status').textContent=`OSM-Daten aktiv · ${zone.label}`;loadButton.textContent='Bereich geladen';
  }catch(error){const message=signal.aborted?(signal.reason==='timeout'?'Zeitüberschreitung nach 55 Sekunden':'Import abgebrochen'):(error?.message||'Unbekannter Fehler');city.visible=true;osmBuildings.visible=false;osmRoads.visible=false;geoStatus.textContent=`${zone.label}: ${message}. Prozedurale Stadt bleibt verfügbar.`;loadButton.textContent='Erneut versuchen';}
  finally{clearTimeout(timeout);osmLoading=false;activeController=null;loadButton.disabled=false;cancelButton.disabled=true;}
