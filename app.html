@@ -428,8 +428,11 @@ async function loadOpenStreetMap(){
   const buildingPartsByParent=new Map(),buildingParents=data.elements.filter(el=>(el.type==='way'||el.type==='relation')&&el.tags?.building),parentFootprints=[];
   // Hauptgebäude-Grundrisse einmalig vorberechnen; Bounding-Boxen reduzieren Punkt-in-Polygon-Tests.
   for(const parent of buildingParents){const result=makeOsmBuildingShapes(parent);for(const shape of result.shapes){const points=shape.getPoints(1).slice(0,-1);if(points.length<3)continue;const ring=points.map(p=>({x:p.x,z:-p.y})),xs=ring.map(p=>p.x),zs=ring.map(p=>p.z);parentFootprints.push({id:parent.id,ring,area:Math.abs(osmRingArea(ring)),minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)});}}
-  for(const part of data.elements){if(!part.tags?.['building:part'])continue;const partResult=makeOsmBuildingShapes(part);if(!partResult.shapes.length)continue;const pts=partResult.shapes[0].getPoints(1).slice(0,-1);if(pts.length<3)continue;const partRing=pts.map(p=>({x:p.x,z:-p.y})),center=interiorPointInRing(partRing);if(!center)continue;let best=null;
-   for(const footprint of parentFootprints){if(center.x<footprint.minX||center.x>footprint.maxX||center.z<footprint.minZ||center.z>footprint.maxZ)continue;if(pointInRing(center,footprint.ring)&&(!best||footprint.area<best.area))best=footprint;}
+  for(const part of data.elements){if(!part.tags?.['building:part'])continue;const partResult=makeOsmBuildingShapes(part);if(!partResult.shapes.length)continue;let best=null;
+   // Multipolygon-Teile können mehrere getrennte Aussenringe besitzen; jeder Ring wird geprüft.
+   for(const shape of partResult.shapes){const pts=shape.getPoints(1).slice(0,-1);if(pts.length<3)continue;const partRing=pts.map(p=>({x:p.x,z:-p.y})),center=interiorPointInRing(partRing);if(!center)continue;
+    for(const footprint of parentFootprints){if(center.x<footprint.minX||center.x>footprint.maxX||center.z<footprint.minZ||center.z>footprint.maxZ)continue;if(pointInRing(center,footprint.ring)&&(!best||footprint.area<best.area))best=footprint;}
+   }
    if(best){if(!buildingPartsByParent.has(best.id))buildingPartsByParent.set(best.id,[]);buildingPartsByParent.get(best.id).push(part);buildingPartAssignedCount++;}
   }
 
