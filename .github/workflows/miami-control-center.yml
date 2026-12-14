@@ -1,9 +1,15 @@
 name: Miami 3D Control Center
-run-name: Miami 3D - ${{ github.event_name }} - ${{ github.ref_name }}
+run-name: Miami 3D - parallel audit - ${{ github.event_name }} - ${{ github.ref_name }}
+
 on:
   push:
     branches: [test/mobile-browser]
-    paths: ["app.html", "index.html", "scripts/ci/**", ".github/workflows/**"]
+    paths:
+      - "app.html"
+      - "index.html"
+      - "scripts/ci/**"
+      - ".github/workflows/**"
+      - ".github/miami-workflows.json"
   workflow_dispatch:
     inputs:
       mode:
@@ -12,57 +18,132 @@ on:
         options: [quick, full, release]
         default: full
         required: true
+
 permissions:
   contents: read
   actions: read
   pages: read
+
 concurrency:
   group: miami-control-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   static:
-    name: Statische Prüfung und NE-003-Status
+    name: Statische HTML- und JavaScript-Prüfung
     runs-on: ubuntu-latest
-    outputs:
-      result: ${{ steps.validate.outcome }}
-      ne003: ${{ steps.ne003.outputs.status }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: HTML und JavaScript prüfen
-        id: validate
-        run: node scripts/ci/validate.mjs
-      - name: NE-003-Integration erfassen
-        id: ne003
-        run: node scripts/ci/ne003-status.mjs
-      - name: NE-003-Geometrieprüfungen ausführen
-        run: node --test scripts/ci/ne003-geometry-audit.test.mjs
-      - name: NE-003-Mesh- und Topologieprüfungen ausführen
-        run: node --test scripts/ci/ne003-mesh-audit.test.mjs
-      - uses: actions/upload-artifact@v4
+      - name: HTML und JavaScript validieren
+        run: node scripts/ci/validate.mjs | tee static-validation.log
+      - name: Prüfergebnis sichern
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: ne003-status
-          path: ne003-status.json
+          name: audit-static
+          path: static-validation.log
+          if-no-files-found: ignore
           retention-days: 30
+
+  geometry:
+    name: NE-003 Gebäudegrundrisse und Ringtopologie
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Geometrie-Unit-Tests
+        run: node --test scripts/ci/ne003-geometry-audit.test.mjs
+      - name: Geometrie-Testprotokoll sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-geometry
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  mesh:
+    name: NE-003 Mesh- und Topologie-Unit-Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Mesh- und Topologie-Unit-Tests
+        run: node --test scripts/ci/ne003-mesh-audit.test.mjs
+      - name: Mesh-Testprotokoll sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-mesh
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  ne003_inventory:
+    name: NE-003 Integrations- und Dateninventur
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: NE-003 Integrationsstatus erfassen
+        run: node scripts/ci/ne003-status.mjs
+      - name: Inventurbericht sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-ne003-inventory
+          path: ne003-status.json
+          if-no-files-found: ignore
+          retention-days: 30
+
   browser:
-    name: Browser und Performance - ${{ matrix.browser }}
-    needs: static
+    name: Browser-Smoke- und Laufzeitprüfung - ${{ matrix.browser }} / ${{ matrix.viewport.name }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         browser: [chromium, webkit]
+        viewport:
+          - name: desktop
+            width: 1440
+            height: 900
+          - name: mobile
+            width: 390
+            height: 844
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save playwright
-        name: Playwright installieren
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-        name: Browser installieren
+      - name: Playwright installieren
+        run: npm install --no-save playwright
+      - name: Browser installieren
+        run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Lokalen Webserver starten
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 > /tmp/miami-http.log 2>&1 &
@@ -72,126 +153,175 @@ jobs:
           done
           cat /tmp/miami-http.log
           exit 1
-      - name: Browser-Smoke- und Performance-Tests Desktop und Mobile
+      - name: Browser-Smoke- und Performance-Stichprobe
         env:
           BROWSER: ${{ matrix.browser }}
+          VIEWPORT_NAME: ${{ matrix.viewport.name }}
+          VIEWPORT_WIDTH: ${{ matrix.viewport.width }}
+          VIEWPORT_HEIGHT: ${{ matrix.viewport.height }}
         run: |
           node --input-type=module <<'NODE'
           import { chromium, webkit } from 'playwright';
           import { writeFileSync } from 'node:fs';
           const browserType = { chromium, webkit }[process.env.BROWSER];
-          const launchOptions = { headless: true };
-          if (process.env.BROWSER === 'chromium') launchOptions.args = ['--use-gl=angle', '--use-angle=swiftshader'];
-          const browser = await browserType.launch(launchOptions);
-          const results = [];
-          let failed = false;
-          for (const viewport of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'mobile', width: 390, height: 844 }]) {
-            const page = await browser.newPage({ viewport });
-            const pageErrors = [];
-            page.on('pageerror', error => pageErrors.push(error.message));
-            try {
-              const response = await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
-              if (!response?.ok()) throw new Error('Mobile-Testseite antwortet nicht mit HTTP 200');
-              const frame = page.frameLocator('#app');
-              await frame.locator('#scene').waitFor({ timeout: 30000 });
-              await frame.locator('#hud').waitFor({ timeout: 10000 });
-              await frame.locator('canvas').waitFor({ timeout: 30000 });
-              const title = await frame.locator('h1').textContent();
-              if (!title?.includes('MIAMI 3D')) throw new Error('Anwendungstitel fehlt oder ist unerwartet');
-              const performanceMetrics = await frame.locator('body').evaluate(async () => {
-                const nav = performance.getEntriesByType('navigation')[0];
-                const resources = performance.getEntriesByType('resource');
-                const start = performance.now();
-                let frames = 0;
-                await new Promise(resolve => {
-                  const tick = now => { frames++; if (now-start >= 2000) resolve(); else requestAnimationFrame(tick); };
-                  requestAnimationFrame(tick);
-                });
-                const elapsed = performance.now()-start;
-                const memory = performance.memory || null;
-                return {
-                  loadTimeMs: nav ? Math.round(nav.loadEventEnd || nav.domContentLoadedEventEnd || nav.responseEnd) : null,
-                  domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
-                  resourceCount: resources.length,
-                  transferredResourceBytes: resources.reduce((sum,item)=>sum+(item.transferSize||0),0),
-                  sampledFps: Math.round(frames*1000/elapsed),
-                  frameSampleDurationMs: Math.round(elapsed),
-                  jsHeapUsedBytes: memory ? memory.usedJSHeapSize : null,
-                  jsHeapLimitBytes: memory ? memory.jsHeapSizeLimit : null,
-                  heapMetricSupported: !!memory
-                };
+          const browser = await browserType.launch({
+            headless: true,
+            ...(process.env.BROWSER === 'chromium' ? { args: ['--use-gl=angle', '--use-angle=swiftshader'] } : {})
+          });
+          const viewport = {
+            name: process.env.VIEWPORT_NAME,
+            width: Number(process.env.VIEWPORT_WIDTH),
+            height: Number(process.env.VIEWPORT_HEIGHT)
+          };
+          const page = await browser.newPage({ viewport });
+          const pageErrors = [];
+          page.on('pageerror', error => pageErrors.push(error.message));
+          let result;
+          try {
+            const response = await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            if (!response?.ok()) throw new Error('Mobile-Testseite antwortet nicht mit HTTP 200');
+            const frame = page.frameLocator('#app');
+            await frame.locator('#scene').waitFor({ timeout: 30000 });
+            await frame.locator('#hud').waitFor({ timeout: 10000 });
+            await frame.locator('canvas').waitFor({ timeout: 30000 });
+            const title = await frame.locator('h1').textContent();
+            if (!title?.includes('MIAMI 3D')) throw new Error('Anwendungstitel fehlt oder ist unerwartet');
+            const performanceMetrics = await frame.locator('body').evaluate(async () => {
+              const nav = performance.getEntriesByType('navigation')[0];
+              const resources = performance.getEntriesByType('resource');
+              const start = performance.now();
+              let frames = 0;
+              await new Promise(resolve => {
+                const tick = now => { frames++; if (now - start >= 2000) resolve(); else requestAnimationFrame(tick); };
+                requestAnimationFrame(tick);
               });
-              if (pageErrors.length) throw new Error(pageErrors.join(' | '));
-              results.push({ browser:process.env.BROWSER, viewport:viewport.name, status:'passed', title:title.trim(), canvas:true, pageErrors, performance:performanceMetrics });
-            } catch(error) {
-              failed = true;
-              results.push({ browser:process.env.BROWSER, viewport:viewport.name, status:'failed', error:error.message, pageErrors });
-            } finally { await page.close(); }
+              const elapsed = performance.now() - start;
+              const memory = performance.memory || null;
+              return {
+                loadTimeMs: nav ? Math.round(nav.loadEventEnd || nav.domContentLoadedEventEnd || nav.responseEnd) : null,
+                domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
+                resourceCount: resources.length,
+                transferredResourceBytes: resources.reduce((sum, item) => sum + (item.transferSize || 0), 0),
+                sampledFps: Math.round(frames * 1000 / elapsed),
+                frameSampleDurationMs: Math.round(elapsed),
+                jsHeapUsedBytes: memory ? memory.usedJSHeapSize : null,
+                jsHeapLimitBytes: memory ? memory.jsHeapSizeLimit : null,
+                heapMetricSupported: !!memory
+              };
+            });
+            if (pageErrors.length) throw new Error(pageErrors.join(' | '));
+            result = { browser: process.env.BROWSER, viewport, status: 'passed', title: title.trim(), canvas: true, pageErrors, performance: performanceMetrics };
+          } catch (error) {
+            result = { browser: process.env.BROWSER, viewport, status: 'failed', error: error.message, pageErrors };
+          } finally {
+            await browser.close();
           }
-          await browser.close();
-          writeFileSync('browser-results.json',JSON.stringify({browser:process.env.BROWSER,results},null,2));
-          console.log(JSON.stringify(results,null,2));
-          if(failed) process.exit(1);
+          writeFileSync('browser-result.json', JSON.stringify(result, null, 2));
+          console.log(JSON.stringify(result, null, 2));
+          if (result.status !== 'passed') process.exit(1);
           NODE
-      - name: Browser- und Performance-Ergebnisse sichern
+      - name: Browser- und Performance-Ergebnis sichern
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-results-${{ matrix.browser }}
-          path: browser-results.json
+          name: browser-${{ matrix.browser }}-${{ matrix.viewport.name }}
+          path: browser-result.json
           if-no-files-found: ignore
           retention-days: 30
+
   report:
-    name: Zentrales Control-Center und Prüfberichte
+    name: Gemeinsamer Ergebnisbericht und Release-Gate
     if: always()
-    needs: [static, browser]
+    needs: [static, geometry, mesh, ne003_inventory, browser]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-        name: Alle Prüfergebnisse einsammeln
+      - name: Alle parallelen Prüfergebnisse einsammeln
+        uses: actions/download-artifact@v4
         with:
           path: evidence
-      - name: JSON, CSV und HTML Bericht erzeugen
+          pattern: "*"
+          merge-multiple: false
+      - name: JSON-, CSV- und HTML-Berichte erzeugen
         env:
           STATIC_RESULT: ${{ needs.static.result }}
+          GEOMETRY_RESULT: ${{ needs.geometry.result }}
+          MESH_RESULT: ${{ needs.mesh.result }}
+          INVENTORY_RESULT: ${{ needs.ne003_inventory.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
-          NE003_STATUS: ${{ needs.static.outputs.ne003 }}
           BRANCH: ${{ github.ref_name }}
           COMMIT: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
         run: |
           mkdir -p report
           node <<'NODE'
-          const fs=require('node:fs');
-          const path=require('node:path');
-          const readJson=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return null}};
-          const walk=d=>{try{return fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)])}catch{return []}};
-          const all=walk('evidence');
-          const nf=all.find(f=>f.endsWith('ne003-status.json'));
-          const br=all.filter(f=>f.endsWith('browser-results.json')).map(readJson).filter(Boolean);
-          const ne003=nf?readJson(nf):{status:process.env.NE003_STATUS||'unknown',note:'NE-003-Statusartefakt nicht verfügbar.'};
-          const checks={static:process.env.STATIC_RESULT,browserMatrix:process.env.BROWSER_RESULT};
-          const perf=br.flatMap(x=>x.results||[]).map(x=>({browser:x.browser,viewport:x.viewport,status:x.status,...(x.performance||{})}));
-          const data={project:'Miami 3D',branch:process.env.BRANCH,commit:process.env.COMMIT,event:process.env.EVENT,generatedAt:new Date().toISOString(),checks,ne003,performance:perf,browserRuns:br,releaseReady:checks.static==='success'&&checks.browserMatrix==='success'};
-          fs.writeFileSync('report/miami-workflow-report.json',JSON.stringify(data,null,2));
-          const csv=[['browser','viewport','status','loadTimeMs','domContentLoadedMs','sampledFps','resourceCount','transferredResourceBytes','jsHeapUsedBytes','heapMetricSupported'],...perf.map(p=>[p.browser,p.viewport,p.status,p.loadTimeMs??'',p.domContentLoadedMs??'',p.sampledFps??'',p.resourceCount??'',p.transferredResourceBytes??'',p.jsHeapUsedBytes??'',p.heapMetricSupported??false])];
-          fs.writeFileSync('report/miami-performance.csv',csv.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n')+'\n');
-          const rows=Object.entries(checks).map(([k,v])=>'<tr><td>'+k+'</td><td>'+v+'</td></tr>').join('');
-          const prows=perf.map(p=>'<tr><td>'+p.browser+'</td><td>'+p.viewport+'</td><td>'+p.status+'</td><td>'+(p.loadTimeMs??'n/a')+'</td><td>'+(p.sampledFps??'n/a')+'</td><td>'+(p.jsHeapUsedBytes??'nicht unterstützt')+'</td></tr>').join('');
-          const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Miami 3D Control Center</title><style>body{font:15px system-ui;background:#071827;color:#eaf4fb;padding:1.2rem}main{max-width:1000px;margin:auto}section{background:#102638;padding:1rem;border-radius:12px;margin:1rem 0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:9px;border-bottom:1px solid #456}code{overflow-wrap:anywhere}.ok{color:#7de0b5}.bad{color:#ff8c8c}</style><main><h1>Miami 3D - Workflow Control Center</h1><section><p>Branch: <code>'+data.branch+'</code></p><p>Commit: <code>'+data.commit+'</code></p><p>Erstellt: '+data.generatedAt+'</p><h2 class="'+(data.releaseReady?'ok':'bad')+'">'+(data.releaseReady?'Pflichtprüfungen bestanden':'Pflichtprüfungen nicht bestanden')+'</h2></section><section><h2>Prüfstatus</h2><table><tr><th>Prüfung</th><th>Status</th></tr>'+rows+'</table><h3>NE-003</h3><p>Status: <b>'+ne003.status+'</b></p><p>'+(ne003.note||'Status aus Repository-Inventur.')+'</p></section><section><h2>Performance</h2><p>FPS ist eine kurze requestAnimationFrame-Stichprobe, kein dauerhafter GPU-Benchmark. Heap-Daten sind browserabhängig.</p><table><tr><th>Browser</th><th>Viewport</th><th>Status</th><th>Load ms</th><th>FPS</th><th>Heap Bytes</th></tr>'+prows+'</table></section></main>';
-          fs.writeFileSync('report/index.html',html);
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'# Miami 3D - Control Center\n\n- Branch: '+data.branch+'\n- Commit: '+data.commit+'\n- Statische Prüfung: **'+checks.static+'**\n- Browsermatrix: **'+checks.browserMatrix+'**\n- NE-003: **'+ne003.status+'**\n- Performance-Datensätze: **'+perf.length+'**\n- Release-Gate: **'+(data.releaseReady?'BESTANDEN':'NICHT BESTANDEN')+'**\n');
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+          const walk = dir => { try { return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]); } catch { return []; } };
+          const files = walk('evidence');
+          const inventoryFile = files.find(file => file.endsWith('ne003-status.json'));
+          const browserResults = files.filter(file => file.endsWith('browser-result.json')).map(readJson).filter(Boolean);
+          const inventory = inventoryFile ? readJson(inventoryFile) : { status: 'unavailable', note: 'Inventurartefakt fehlt.' };
+          const checks = {
+            static: process.env.STATIC_RESULT,
+            geometry: process.env.GEOMETRY_RESULT,
+            mesh: process.env.MESH_RESULT,
+            ne003Inventory: process.env.INVENTORY_RESULT,
+            browserMatrix: process.env.BROWSER_RESULT
+          };
+          const performance = browserResults.map(result => ({
+            browser: result.browser, viewport: result.viewport?.name, status: result.status,
+            ...(result.performance || {}), error: result.error || null
+          }));
+          const capabilities = {
+            footprintRingAudit: 'implemented_unit_tests',
+            meshTopologyAudit: 'implemented_unit_tests_and_app_mesh_integration',
+            facadeRoofAudit: 'not_implemented',
+            osmSemanticGeodataAudit: 'not_implemented',
+            fullCityBuildingScan: 'not_performed'
+          };
+          const allRequiredPassed = Object.values(checks).every(value => value === 'success');
+          const data = {
+            project: 'Miami 3D', branch: process.env.BRANCH, commit: process.env.COMMIT,
+            event: process.env.EVENT, generatedAt: new Date().toISOString(),
+            checks, ne003: inventory, capabilities, performance, browserResults,
+            releaseReady: allRequiredPassed
+          };
+          fs.writeFileSync('report/miami-workflow-report.json', JSON.stringify(data, null, 2));
+          const columns = ['browser','viewport','status','loadTimeMs','domContentLoadedMs','sampledFps','resourceCount','transferredResourceBytes','jsHeapUsedBytes','heapMetricSupported'];
+          const rows = [columns, ...performance.map(item => columns.map(key => item[key] ?? ''))];
+          fs.writeFileSync('report/miami-performance.csv', rows.map(row => row.map(value => '"' + String(value).replaceAll('"','""') + '"').join(',')).join('\n') + '\n');
+          const esc = value => String(value ?? '').replace(/[&<>"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[char]));
+          const checkRows = Object.entries(checks).map(([name,status]) => '<tr><td>'+esc(name)+'</td><td>'+esc(status)+'</td></tr>').join('');
+          const perfRows = performance.map(item => '<tr><td>'+esc(item.browser)+'</td><td>'+esc(item.viewport)+'</td><td>'+esc(item.status)+'</td><td>'+esc(item.loadTimeMs ?? 'n/a')+'</td><td>'+esc(item.sampledFps ?? 'n/a')+'</td><td>'+esc(item.jsHeapUsedBytes ?? 'nicht unterstützt')+'</td></tr>').join('');
+          const capabilityRows = Object.entries(capabilities).map(([name,status]) => '<tr><td>'+esc(name)+'</td><td>'+esc(status)+'</td></tr>').join('');
+          const html = '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Miami 3D Control Center</title><style>body{font:15px system-ui;background:#071827;color:#eaf4fb;padding:1.2rem}main{max-width:1100px;margin:auto}section{background:#102638;padding:1rem;border-radius:12px;margin:1rem 0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:9px;border-bottom:1px solid #456}code{overflow-wrap:anywhere}.ok{color:#7de0b5}.bad{color:#ff8c8c}</style><main><h1>Miami 3D - paralleles Control Center</h1><section><p>Branch: <code>'+esc(data.branch)+'</code></p><p>Commit: <code>'+esc(data.commit)+'</code></p><p>Erstellt: '+esc(data.generatedAt)+'</p><h2 class="'+(data.releaseReady?'ok':'bad')+'">'+(data.releaseReady?'Alle Pflichtprüfungen bestanden':'Mindestens eine Pflichtprüfung nicht bestanden')+'</h2></section><section><h2>Prüfstatus</h2><table><tr><th>Prüfung</th><th>Status</th></tr>'+checkRows+'</table><h3>NE-003-Inventur</h3><p>'+esc(inventory.status)+' — '+esc(inventory.note || '')+'</p></section><section><h2>Browser und Performance</h2><p>FPS ist eine 2-Sekunden-requestAnimationFrame-Stichprobe. Sie ist kein GPU-Benchmark. JS-Heap ist browserabhängig; GPU-/Geräte-RAM wird nicht gemessen.</p><table><tr><th>Browser</th><th>Viewport</th><th>Status</th><th>Load ms</th><th>FPS</th><th>JS-Heap Bytes</th></tr>'+perfRows+'</table></section><section><h2>Prüfabdeckung und offene Module</h2><table><tr><th>Modul</th><th>Status</th></tr>'+capabilityRows+'</table><p>Fassaden-/Dachprüfung, semantische OSM-Geodatenprüfung und vollständiger Gebäudescann sind nicht implementiert bzw. nicht ausgeführt. Sie werden nicht als erfolgreiche Prüfungen ausgegeben.</p></section></main>';
+          fs.writeFileSync('report/index.html', html);
+          const summary = [
+            '# Miami 3D — paralleles Control Center','',
+            '- Branch: **'+data.branch+'**','- Commit: **'+data.commit+'**',
+            ...Object.entries(checks).map(([name,status]) => '- '+name+': **'+status+'**'),
+            '- NE-003-Inventur: **'+inventory.status+'**',
+            '- Browser-/Performance-Datensätze: **'+performance.length+'**',
+            '- Release-Gate: **'+(data.releaseReady?'BESTANDEN':'NICHT BESTANDEN')+'**',
+            '- Fassaden-/Dach-Audit: **nicht implementiert**',
+            '- Semantisches OSM-Audit: **nicht implementiert**',
+            '- Vollständiger Gebäude-Scan: **nicht ausgeführt**'
+          ].join('\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary+'\n');
           NODE
-      - name: Zentrale Berichte sichern
+      - name: Zentrale Prüfberichte sichern
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: miami-control-center-report
           path: report/
+          if-no-files-found: error
           retention-days: 30
 
   workflow_hub:
     name: Workflow Hub - Gesamthistorie
+    if: always()
     needs: [report]
     uses: ./.github/workflows/miami-workflow-hub.yml
     permissions:
