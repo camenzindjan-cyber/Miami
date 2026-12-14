@@ -124,7 +124,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        browser: [chromium, webkit]
+        browser: [chromium, firefox, webkit]
         viewport:
           - name: desktop
             width: 1440
