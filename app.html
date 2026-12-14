@@ -50,6 +50,7 @@ document.addEventListener('DOMContentLoaded',()=>{const m=document.querySelector
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
 import { validateRing as auditOsmRing } from './scripts/ci/ne003-geometry-audit.mjs';
+import { auditMeshGeometry } from './scripts/ci/ne003-mesh-audit.mjs';
 
 const mount=document.querySelector('#scene');
 const isMobile=matchMedia('(max-width: 700px)').matches||((navigator.hardwareConcurrency||8)<=4);
@@ -647,6 +648,24 @@ async function loadOpenStreetMap(){
   const addInstanceBatches=(matrices,material)=>{for(let offset=0;offset<matrices.length;offset+=2048){const count=Math.min(2048,matrices.length-offset),batch=new THREE.InstancedMesh(balconyGeometry,material,count);for(let i=0;i<count;i++)batch.setMatrixAt(i,matrices[offset+i]);batch.instanceMatrix.needsUpdate=true;batch.castShadow=false;batch.receiveShadow=true;batch.computeBoundingSphere();osmBuildings.add(batch);}};
   if(facadeBandMatrices.length){const bandMaterial=new THREE.MeshStandardMaterial({color:0x9ba8a7,roughness:.76,metalness:.08});for(let offset=0;offset<facadeBandMatrices.length;offset+=2048){const count=Math.min(2048,facadeBandMatrices.length-offset),batch=new THREE.InstancedMesh(windowGeometry,bandMaterial,count);for(let i=0;i<count;i++)batch.setMatrixAt(i,facadeBandMatrices[offset+i]);batch.instanceMatrix.needsUpdate=true;batch.castShadow=false;batch.receiveShadow=true;batch.computeBoundingSphere();osmBuildings.add(batch);}}
   addInstanceBatches(balconyMatrices,balconyMaterial);addInstanceBatches(balconyRailMatrices,balconyRailMaterial);addInstanceBatches(balconySideRailMatrices,balconyRailMaterial);
+  // NE-003: reale importierte Gebäudekörper prüfen; keine automatische Reparatur.
+  const meshAudit={checked:0,failed:0,openEdges:0,nonManifoldEdges:0,duplicateTriangles:0,degenerateTriangles:0,invalidVertices:0,buildings:[]};
+  osmBuildings.traverse(object=>{
+   if(!object.isMesh||(!object.userData?.osmId&&!object.userData?.parentOsmId))return;
+   const position=object.geometry?.getAttribute('position');if(!position)return;
+   const index=object.geometry.index;
+   const result=auditMeshGeometry({positions:position.array,indices:index?index.array:null});
+   meshAudit.checked++;
+   meshAudit.openEdges+=result.openEdges;meshAudit.nonManifoldEdges+=result.nonManifoldEdges;
+   meshAudit.duplicateTriangles+=result.duplicateTriangles;meshAudit.degenerateTriangles+=result.degenerateTriangles;
+   meshAudit.invalidVertices+=result.issues.filter(issue=>issue.code==='invalid_vertices').length;
+   if(result.status!=='passed'){
+    meshAudit.failed++;
+    if(meshAudit.buildings.length<100)meshAudit.buildings.push({osmId:object.userData.osmId??object.userData.parentOsmId,part:object.userData.buildingPart??null,issues:result.issues.slice(0,12)});
+   }
+  });
+  window.__MIAMI_NE003_MESH_AUDIT__={...meshAudit,generatedAt:new Date().toISOString(),zone:zoneKey};
+  console.info('[NE-003] Imported building mesh audit',window.__MIAMI_NE003_MESH_AUDIT__);
   if(!buildingCount)throw new Error('Keine verwendbaren Gebäude in diesem Stadtbereich gefunden.');
   city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmVegetation.visible=true;osmLoaded=true;focusZone(zoneKey);
   const roadIssues=Object.entries(roadDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine';
