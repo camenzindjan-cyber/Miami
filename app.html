@@ -13,10 +13,10 @@ h1{font-size:18px;letter-spacing:.04em;margin:0 0 4px}#sub{font-size:11px;color:
 .controls{display:flex;flex-wrap:wrap;gap:7px}
 button{border:1px solid #ffffff30;border-radius:9px;background:#17354a;color:#eaf6ff;padding:8px 10px;font-size:12px;cursor:pointer}
 button:hover,button.active{background:#267b83;border-color:#7de2d4}
-#help{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:9px 13px;border-radius:10px;background:#071827b8;color:#d5e7ef;font-size:11px;text-align:center;white-space:nowrap;max-width:calc(100vw - 24px)}
+#help{pointer-events:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:9px 13px;border-radius:10px;background:#071827b8;color:#d5e7ef;font-size:11px;text-align:center;white-space:nowrap;max-width:calc(100vw - 24px)}
 #legend{position:fixed;right:16px;top:16px;padding:10px 12px;border-radius:11px;background:#071827b8;color:#cfe0e9;font-size:11px;line-height:1.7}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}
-@media(max-width:600px){#hud{left:10px;top:58px;width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 150px);padding:12px}#legend{display:none}#help{font-size:10px;white-space:normal;width:calc(100vw - 24px);bottom:max(12px,env(safe-area-inset-bottom))}.controls{gap:8px}.controls button,.controls select{min-height:42px;font-size:14px}}
+@media(max-width:600px){#hud{touch-action:pan-y;left:10px;top:58px;width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 150px);padding:12px}#legend{display:none}#help{font-size:10px;white-space:normal;width:calc(100vw - 24px);bottom:max(12px,env(safe-area-inset-bottom))}.controls{gap:8px}.controls button,.controls select{min-height:42px;font-size:14px}}
 #hudToggle{position:fixed;left:14px;top:max(14px,env(safe-area-inset-top));z-index:10;width:48px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px solid #ffffff65;border-radius:10px;background:#17354a;color:#eaf6ff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 4px 16px #0005;pointer-events:auto}#hudToggle span{display:block;width:22px;height:3px;border-radius:2px;background:#eaf6ff;pointer-events:none}#hud.hidden{display:none}@media(max-width:600px){#hudToggle{left:10px;top:max(10px,env(safe-area-inset-top))}}</style>
 </head>
 <body>
@@ -70,63 +70,54 @@ document.addEventListener('gesturestart',preventPageGesture,{passive:false});
 document.addEventListener('gesturechange',preventPageGesture,{passive:false});
 if(isMobile){
  controls.enabled=false;
- // iOS Safari: native Touch Events + non-passive handlers prevent page scrolling reliably.
+ // Die gesamte freie Bildschirmfläche steuert die Karte; UI-Elemente behalten ihre normale Bedienung.
  const activeTouches=new Map();
- let previousCenter=null,previousPinchDistance=0;
- let gestureOnCanvas=false;
+ let previousCenter=null,previousPinchDistance=0,gestureOnMap=false;
  const centerOf=items=>{const a=[...items.values()];return {x:a.reduce((sum,p)=>sum+p.x,0)/a.length,y:a.reduce((sum,p)=>sum+p.y,0)/a.length};};
  const pinchDistance=items=>{const a=[...items.values()];return a.length<2?0:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);};
+ const syncTouches=touches=>{activeTouches.clear();for(const touch of touches)activeTouches.set(touch.identifier,{x:touch.clientX,y:touch.clientY});};
  const applyOrbit=(dx,dy)=>{
-  const offset=camera.position.clone().sub(controls.target);
-  const spherical=new THREE.Spherical().setFromVector3(offset);
-  spherical.theta-=dx*.007;
-  spherical.phi=THREE.MathUtils.clamp(spherical.phi+dy*.006,.16,Math.PI*.47);
-  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
-  camera.lookAt(controls.target);
+  const offset=camera.position.clone().sub(controls.target),spherical=new THREE.Spherical().setFromVector3(offset);
+  spherical.theta-=dx*.007;spherical.phi=THREE.MathUtils.clamp(spherical.phi+dy*.006,.16,Math.PI*.47);
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));camera.lookAt(controls.target);
  };
  const applyPan=(dx,dy)=>{
-  const distance=camera.position.distanceTo(controls.target);
-  const scale=distance/Math.max(1,canvas.clientHeight)*1.35;
-  const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);
-  const up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+  const distance=camera.position.distanceTo(controls.target),scale=distance/Math.max(1,innerHeight)*1.35;
+  const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion),up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
   const shift=right.multiplyScalar(-dx*scale).add(up.multiplyScalar(dy*scale));
   camera.position.add(shift);controls.target.add(shift);
  };
- const syncTouches=touches=>{activeTouches.clear();for(const touch of touches)activeTouches.set(touch.identifier,{x:touch.clientX,y:touch.clientY});};
- canvas.addEventListener('touchstart',event=>{
-  gestureOnCanvas=true;event.preventDefault();syncTouches(event.touches);
+ const isInterfaceTarget=target=>target instanceof Element&&!!target.closest('#hud,#hudToggle,button,select,input,textarea,a,[role="button"]');
+ document.addEventListener('touchstart',event=>{
+  if(!gestureOnMap&&isInterfaceTarget(event.target))return;
+  gestureOnMap=true;event.preventDefault();syncTouches(event.touches);
   previousCenter=activeTouches.size?centerOf(activeTouches):null;previousPinchDistance=pinchDistance(activeTouches);
- },{passive:false});
- canvas.addEventListener('touchmove',event=>{
-  if(!gestureOnCanvas)return;
+ },{passive:false,capture:true});
+ document.addEventListener('touchmove',event=>{
+  if(!gestureOnMap)return;
   event.preventDefault();syncTouches(event.touches);
   const center=centerOf(activeTouches);
   if(activeTouches.size===1&&event.changedTouches.length){
-   const touch=event.changedTouches[0],prior=previousCenter;
-   if(prior)applyOrbit(touch.clientX-prior.x,touch.clientY-prior.y);
+   const touch=event.changedTouches[0];
+   if(previousCenter)applyOrbit(touch.clientX-previousCenter.x,touch.clientY-previousCenter.y);
   }else if(activeTouches.size>=2){
    const distance=pinchDistance(activeTouches);
    if(previousPinchDistance>0&&distance>0){
-    const factor=previousPinchDistance/distance;
-    const offset=camera.position.clone().sub(controls.target).multiplyScalar(factor);
-    const nextDistance=THREE.MathUtils.clamp(offset.length(),controls.minDistance,controls.maxDistance);
-    offset.setLength(nextDistance);camera.position.copy(controls.target).add(offset);
+    const factor=previousPinchDistance/distance,offset=camera.position.clone().sub(controls.target).multiplyScalar(factor);
+    offset.setLength(THREE.MathUtils.clamp(offset.length(),controls.minDistance,controls.maxDistance));
+    camera.position.copy(controls.target).add(offset);
    }
    if(previousCenter)applyPan(center.x-previousCenter.x,center.y-previousCenter.y);
    previousPinchDistance=distance;
   }
   previousCenter=center;
- },{passive:false});
+ },{passive:false,capture:true});
  const finishTouch=event=>{
-  if(!gestureOnCanvas)return;
+  if(!gestureOnMap)return;
   event.preventDefault();syncTouches(event.touches);
-  if(!activeTouches.size){gestureOnCanvas=false;previousCenter=null;previousPinchDistance=0;}
+  if(!activeTouches.size){gestureOnMap=false;previousCenter=null;previousPinchDistance=0;}
   else{previousCenter=centerOf(activeTouches);previousPinchDistance=pinchDistance(activeTouches);}
  };
- canvas.addEventListener('touchend',finishTouch,{passive:false});
- canvas.addEventListener('touchcancel',finishTouch,{passive:false});
- // Safari can dispatch the finishing event outside the canvas after a gesture starts.
- document.addEventListener('touchmove',event=>{if(gestureOnCanvas)event.preventDefault();},{passive:false,capture:true});
  document.addEventListener('touchend',finishTouch,{passive:false,capture:true});
  document.addEventListener('touchcancel',finishTouch,{passive:false,capture:true});
 }
