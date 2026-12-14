@@ -9,3 +9,12 @@ test('detects duplicate triangles independent of winding',()=>{const r=auditMesh
 test('detects zero-area triangles',()=>{const r=auditMeshGeometry({positions:[0,0,0,1,0,0,2,0,0],indices:[0,1,2]});assert.equal(r.degenerateTriangles,1);});
 test('detects non-finite vertex coordinates',()=>{const r=auditMeshGeometry({positions:[0,0,0,NaN,0,0,0,1,0],indices:[0,1,2]});assert.ok(r.issues.some(x=>x.code==='invalid_vertices'));});
 test('rejects incomplete index buffers',()=>{const r=auditMeshGeometry({positions:[0,0,0,1,0,0,0,1,0],indices:[0,1,2,0]});assert.ok(r.issues.some(x=>x.code==='incomplete_triangle_indices'));});
+test('welds duplicated face vertices in non-indexed closed geometry',()=>{
+ const p=[0,0,0, 0,1,0, 1,0,0, 0,0,0, 1,0,0, 0,0,1, 0,0,0, 0,0,1, 0,1,0, 1,0,0, 0,1,0, 0,0,1, 0,1,0, 0,0,1, 0,0,0, 0,0,1, 1,0,0, 0,1,0];
+ const r=auditMeshGeometry({positions:p});
+ assert.equal(r.status,'passed');assert.equal(r.openEdges,0);assert.equal(r.nonManifoldEdges,0);assert.ok(r.weldedVertexCount<r.vertexCount);
+});
+test('does not merge vertices farther apart than weld tolerance',()=>{
+ const r=auditMeshGeometry({positions:[0,0,0,1,0,0,0,1,0,0,0,0.001],indices:[0,1,2,0,1,3]});
+ assert.equal(r.nonManifoldEdges,1);
+});
