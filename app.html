@@ -85,8 +85,8 @@ if(isMobile){
  const applyPan=(dx,dy)=>{
   const distance=camera.position.distanceTo(controls.target);
   const scale=distance/Math.max(1,canvas.clientHeight)*1.35;
-  const right=new THREE.Vector3().setFromMatrixColumn(camera.matrix,0);
-  const up=new THREE.Vector3().setFromMatrixColumn(camera.matrix,1);
+  const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);
+  const up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
   const shift=right.multiplyScalar(-dx*scale).add(up.multiplyScalar(dy*scale));
   camera.position.add(shift);controls.target.add(shift);
  };
