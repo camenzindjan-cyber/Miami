@@ -671,14 +671,14 @@ async function loadOpenStreetMap(){
    const result=auditMeshGeometry({positions:position.array,indices:index?index.array:null});
    const facadeResult=auditFacadeClosure({boundaryEdgeCount:object.userData.facadeBoundaryEdges,sideTriangleCount:object.userData.facadeSideTriangles});
    facadeAudit.checked++;
-   if(facadeResult.status!=='passed'){facadeAudit.failed++;facadeAudit.missingTriangles+=facadeResult.missingSideTriangles||0;facadeAudit.unexpectedTriangles+=facadeResult.unexpectedSideTriangles||0;if(facadeAudit.issues.length<100)facadeAudit.issues.push({osmId:object.userData.osmId??object.userData.parentOsmId,part:object.userData.buildingPart??null,...facadeResult});}
+   if(facadeResult.status!=='passed'){facadeAudit.failed++;facadeAudit.missingTriangles+=facadeResult.missingSideTriangles||0;facadeAudit.unexpectedTriangles+=facadeResult.unexpectedSideTriangles||0;facadeAudit.issues.push({osmId:object.userData.osmId??object.userData.parentOsmId,part:object.userData.buildingPart??null,...facadeResult});}
    meshAudit.checked++;
    meshAudit.openEdges+=result.openEdges;meshAudit.nonManifoldEdges+=result.nonManifoldEdges;meshAudit.inconsistentWindingEdges+=result.inconsistentWindingEdges||0;
    meshAudit.duplicateTriangles+=result.duplicateTriangles;meshAudit.degenerateTriangles+=result.degenerateTriangles;
    meshAudit.invalidVertices+=result.issues.filter(issue=>issue.code==='invalid_vertices').length;meshAudit.invalidTriangleIndices+=result.issues.filter(issue=>issue.code==='invalid_triangle_indices'||issue.code==='incomplete_triangle_indices').length;
    if(result.status!=='passed'){
     meshAudit.failed++;
-    if(meshAudit.buildings.length<100)meshAudit.buildings.push({osmId:object.userData.osmId??object.userData.parentOsmId,part:object.userData.buildingPart??null,issues:result.issues.slice(0,12)});
+    meshAudit.buildings.push({osmId:object.userData.osmId??object.userData.parentOsmId,part:object.userData.buildingPart??null,issues:result.issues});
    }
   });
   const roofConnectionAudit={checked:0,failed:0,issues:[]};
@@ -689,7 +689,7 @@ async function loadOpenStreetMap(){
    const candidates=volumeTopsByKey.get(geometryKey(roof.userData))||[];
    if(!candidates.length){
     roofConnectionAudit.checked++;roofConnectionAudit.failed++;
-    if(roofConnectionAudit.issues.length<100)roofConnectionAudit.issues.push({osmId:roof.userData.osmId??roof.userData.parentOsmId,code:'missing_wall_body'});
+    roofConnectionAudit.issues.push({osmId:roof.userData.osmId??roof.userData.parentOsmId,code:'missing_wall_body'});
     continue;
    }
    const wallTop=candidates.reduce((best,value)=>Math.abs(roofBase-value)<Math.abs(roofBase-best)?value:best,candidates[0]);
@@ -697,7 +697,7 @@ async function loadOpenStreetMap(){
    roofConnectionAudit.checked++;
    if(result.status!=='passed'){
     roofConnectionAudit.failed++;
-    if(roofConnectionAudit.issues.length<100)roofConnectionAudit.issues.push({osmId:roof.userData.osmId??roof.userData.parentOsmId,...result});
+    roofConnectionAudit.issues.push({osmId:roof.userData.osmId??roof.userData.parentOsmId,...result});
    }
   }
   window.__MIAMI_NE003_FACADE_CLOSURE_AUDIT__={...facadeAudit,generatedAt:new Date().toISOString(),zone:zoneKey,method:'extrusion side-triangle coverage; not a rendered pixel-gap test'};
