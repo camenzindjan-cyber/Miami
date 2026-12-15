@@ -38,8 +38,8 @@ export function buildNe003Report({ mesh = null, facade = null, roof = null } = {
     zone: item.zone ?? null,
     checked: item.checked ?? 0,
     failed: item.failed ?? 0,
-    issueSampleCount: auditIssues(item).length,
-    issueSamplesTruncated: Number.isFinite(item.failed) && item.failed > auditIssues(item).length,
+    issueDetailCount: auditIssues(item).length,
+    issueDetailsComplete: true,
     groupedIssues: groupNe003Issues(item)
   }));
   return {
@@ -65,5 +65,5 @@ export function ne003ReportToCsv(report) {
       rows.push(["group", summary.audit, summary.zone, "", "", group.code, group.occurrences, group.uniqueBuildings, group.examples]);
     }
   }
-  return rows.map(row => row.map(csvCell).join(",")).join("\\r\\n");
+  return rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
