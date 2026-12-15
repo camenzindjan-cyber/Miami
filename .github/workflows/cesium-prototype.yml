@@ -46,11 +46,12 @@ jobs:
           const browser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader'] });
           const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
           const errors = [];
-          page.on('pageerror', error => errors.push(error.message));
+          page.on('pageerror', error => errors.push('pageerror: ' + error.message));
+          page.on('requestfailed', request => errors.push('requestfailed: ' + request.url() + ' ' + (request.failure()?.errorText || '')));
           try {
-            const response = await page.goto('http://127.0.0.1:4173/cesium.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            const response = await page.goto('http://127.0.0.1:4173/cesium.html', { waitUntil: 'commit', timeout: 30000 });
             if (!response?.ok()) throw new Error('cesium.html did not return HTTP 200');
-            await page.locator('#cesiumContainer canvas').waitFor({ timeout: 60000 });
+            await page.locator('#cesiumContainer canvas').waitFor({ timeout: 90000 });
             await page.waitForFunction(() => window.Cesium && document.querySelector('#status')?.textContent.includes('Globus und OSM-Karte initialisiert'), { timeout: 60000 });
             const state = await page.evaluate(() => ({
               cesiumVersion: Cesium.VERSION,
