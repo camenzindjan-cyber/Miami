@@ -143,7 +143,7 @@ jobs:
       - name: Playwright installieren
         run: npm install --no-save playwright
       - name: Browser installieren
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        run: npx playwright install ${{ matrix.browser }}
       - name: Firefox-Grafikstack für WebGL vorbereiten
         if: matrix.browser == 'firefox'
         run: |
