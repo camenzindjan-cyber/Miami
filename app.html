@@ -24,13 +24,13 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
 <button id="hudToggle" type="button" aria-label="Menü ausblenden" title="Menü ausblenden" aria-controls="hud" aria-expanded="true"><span></span><span></span><span></span></button>
 <section id="hud">
   <h1>MIAMI 3D</h1>
-  <div id="sub">MIAMI REALTIME CITY · GEOGRAPHIC SCALE · MULTI-ZONE · V006</div>
-  <div id="status">Initialisiere 3D-Szene …</div><div id="geoStatus" style="font-size:11px;color:#c5d9e4;margin:-5px 0 10px">Geodaten: Stadtbereich auswählen</div>
+  <div id="sub">MIAMI REALTIME CITY · GEOGRAPHIC SCALE · CONTINUOUS CITY · V006</div>
+  <div id="status">Initialisiere 3D-Szene …</div><div id="geoStatus" style="font-size:11px;color:#c5d9e4;margin:-5px 0 10px">Geodaten: gesamtes Stadtgebiet Miami</div>
   <div id="diag" style="font-size:10px;color:#9fb8c6;margin:-4px 0 10px">Diagnose: bereit · WebGL aktiv</div>
   <div class="controls">
     <button id="day" class="active">Tag</button><button id="night">Nacht</button>
     <button id="traffic" class="active">Verkehr: An</button><button id="people" class="active">Passanten: An</button>
-    <select id="zoneSelect" aria-label="Stadtbereich" style="border:1px solid #ffffff30;border-radius:9px;background:#17354a;color:#eaf6ff;padding:8px;font-size:12px"><option value="downtown">Downtown</option><option value="brickell">Brickell</option><option value="wynwood">Wynwood</option><option value="littleHavana">Little Havana</option><option value="baysidePort">Bayside &amp; Hafen</option><option value="miamiBeach">Miami Beach</option></select><button id="loadOSM">Stadtbereich laden</button><button id="cancelOSM" disabled>Import abbrechen</button><button id="reset">Ansicht zurücksetzen</button><button id="exportAudit" disabled>NE-003-Bericht exportieren</button>
+    <button id="loadOSM">Ganzes Miami laden</button><button id="cancelOSM" disabled>Import abbrechen</button><button id="reset">Ansicht zurücksetzen</button><button id="exportAudit" disabled>NE-003-Bericht exportieren</button>
   </div>
 </section>
 <div id="legend"><div><span class="dot" style="background:#54c8bd"></span>Wasser / Biscayne Bay</div><div><span class="dot" style="background:#e9c7a1"></span>Stadtgebiet</div><div><span class="dot" style="background:#f4a261"></span>Bewegter Verkehr</div></div>
@@ -454,21 +454,16 @@ function makeOsmBuildingShapes(el){
  reasons.missing_outer++;return {shapes:[],reasons};
 }
 const zones={
- downtown:{label:'Downtown Miami',bbox:'25.755,-80.225,25.795,-80.165',center:{lat:25.775,lon:-80.195}},
- brickell:{label:'Brickell',bbox:'25.750,-80.205,25.770,-80.185',center:{lat:25.760,lon:-80.195}},
- wynwood:{label:'Wynwood',bbox:'25.795,-80.205,25.815,-80.185',center:{lat:25.805,lon:-80.195}},
- littleHavana:{label:'Little Havana',bbox:'25.760,-80.235,25.785,-80.205',center:{lat:25.7725,lon:-80.220}},
- baysidePort:{label:'Bayside & Port of Miami',bbox:'25.765,-80.185,25.795,-80.145',center:{lat:25.780,lon:-80.165}},
- miamiBeach:{label:'Miami Beach',bbox:'25.775,-80.145,25.805,-80.115',center:{lat:25.790,lon:-80.130}}
-};
-function focusZone(zoneKey){
+ miami:{label:'Miami – zusammenhängendes Stadtgebiet',bbox:'25.750,-80.235,25.815,-80.115',center:{lat:25.782,lon:-80.175}}
+ };
+ function focusZone(zoneKey){
  const center=projectGeo(zones[zoneKey].center.lat,zones[zoneKey].center.lon);
  controls.target.set(center.x,4,center.z);
  camera.position.set(center.x+92,86,center.z+112);
  controls.update();
 }
 let activeController=null;
-const loadButton=document.querySelector('#loadOSM'),cancelButton=document.querySelector('#cancelOSM'),zoneSelect=document.querySelector('#zoneSelect');
+const loadButton=document.querySelector('#loadOSM'),cancelButton=document.querySelector('#cancelOSM'),zoneSelect={value:'miami'};
 function openGeoCache(){return new Promise((resolve,reject)=>{if(!('indexedDB' in window)){resolve(null);return;}const req=indexedDB.open('miami3d-geodata-v1',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('osm'))req.result.createObjectStore('osm');};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function cacheGet(key){try{const db=await openGeoCache();if(!db)return null;return await new Promise((resolve,reject)=>{const r=db.transaction('osm','readonly').objectStore('osm').get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}catch{return null;}}
 async function cachePut(key,value){try{const db=await openGeoCache();if(!db)return;await new Promise((resolve,reject)=>{const tx=db.transaction('osm','readwrite');tx.objectStore('osm').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch{/* Cache bleibt optional; Import darf daran nicht scheitern. */}}
