@@ -591,12 +591,17 @@ async function loadOpenStreetMap(){
     const pts=(el.geometry||[]).filter(p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180);
     if(pts.length<2){skipped++;continue;}
     const [south,west,north,east]=zone.bbox.split(',').map(Number);
-    const inside=pts.filter(p=>p.lat>=south-.002&&p.lat<=north+.002&&p.lon>=west-.002&&p.lon<=east+.002);
-    if(inside.length<2){continue;}
-    const linePoints=inside.map(p=>{const q=projectGeo(p.lat,p.lon);return new THREE.Vector3(q.x,.035,q.z);});
-    const lineGeometry=new THREE.BufferGeometry().setFromPoints(linePoints);
-    const shoreline=new THREE.Line(lineGeometry,new THREE.LineBasicMaterial({color:0xe7c99a,transparent:true,opacity:.96}));
-    shoreline.frustumCulled=true;osmRoads.add(shoreline);coastlineCount++;continue;
+    const inside=p=>p.lat>=south-.002&&p.lat<=north+.002&&p.lon>=west-.002&&p.lon<=east+.002;
+    let segment=[];
+    const addSegment=()=>{
+     if(segment.length<2){segment=[];return;}
+     const linePoints=segment.map(p=>{const q=projectGeo(p.lat,p.lon);return new THREE.Vector3(q.x,.035,q.z);});
+     const lineGeometry=new THREE.BufferGeometry().setFromPoints(linePoints);
+     const shoreline=new THREE.Line(lineGeometry,new THREE.LineBasicMaterial({color:0xe7c99a,transparent:true,opacity:.96}));
+     shoreline.frustumCulled=true;osmRoads.add(shoreline);coastlineCount++;segment=[];
+    };
+    for(const point of pts){if(inside(point))segment.push(point);else addSegment();}
+    addSegment();continue;
    }
    if(el.type==='way'&&el.tags?.highway){
     const pts=el.geometry||[];
