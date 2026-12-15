@@ -475,28 +475,25 @@ async function cachePut(key,value){try{const db=await openGeoCache();if(!db)retu
 async function fetchOsmZone(zoneKey,signal){
  const zone=zones[zoneKey],cacheKey='v4:'+zoneKey;
  const cached=await cacheGet(cacheKey);if(cached?.elements?.length)return {data:cached,cached:true};
- const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+ // Use the official Overpass endpoint; avoid the failing private.coffee fallback and POST path.
+ const endpoint='https://overpass-api.de/api/interpreter';
  async function request(query,label){
-  let lastError;
-  for(const endpoint of endpoints){
-   const endpointHost=endpoint.split('/')[2]||'Overpass';
-   geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost} …`;
-   // Safari iOS reports a URL-pattern SyntaxError on the GET fallback for Overpass.
-   // Use the standard form-encoded POST request only; retry the next endpoint on failure.
-   const method='POST',url=endpoint;
+  const endpointHost='overpass-api.de';
+  geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost} …`;
+  const params=new URLSearchParams();params.set('data',query);
+  const url=endpoint+'?'+params.toString();
+  if(url.length>1800)throw new Error(`${label}: GET-Anfrage zu lang (${url.length} Zeichen)`);
+  try{
+   const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort('Server-Zeitlimit nach 16 Sekunden'),16000);
+   const abortAttempt=()=>attempt.abort(signal.reason||'Import abgebrochen');
+   signal.addEventListener('abort',abortAttempt,{once:true});
    try{
-    const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort('Server-Zeitlimit nach 16 Sekunden'),16000);
-    const abortAttempt=()=>attempt.abort(signal.reason||'Import abgebrochen');
-    signal.addEventListener('abort',abortAttempt,{once:true});
-    try{
-     const response=await fetch(url,{method,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query),signal:attempt.signal,cache:'no-store'});
-     if(!response.ok)throw new Error(`${endpointHost}: HTTP ${response.status}`);
-     const data=await response.json();if(!Array.isArray(data.elements))throw new Error('Ungültiges Overpass-Datenformat');
-     return data;
-    }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
-   }catch(error){if(signal.aborted)throw error;lastError=new Error(`${endpointHost} [POST]: ${error?.name||'Error'}: ${error?.message||String(error)}`);}
-  }
-  throw lastError||new Error(`${label}: keine Overpass-Antwort`);
+    const response=await fetch(url,{method:'GET',signal:attempt.signal,cache:'no-store',mode:'cors'});
+    if(!response.ok)throw new Error(`${endpointHost}: HTTP ${response.status}`);
+    const data=await response.json();if(!Array.isArray(data.elements))throw new Error('Ungültiges Overpass-Datenformat');
+    return data;
+   }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
+  }catch(error){if(signal.aborted)throw error;throw new Error(`${endpointHost} [GET]: ${error?.name||'Error'}: ${error?.message||String(error)}`);}
  }
  const baseQuery=`[out:json][timeout:30];(way["building"](${zone.bbox});relation["building"](${zone.bbox}););out body geom;`;
  const base=await request(baseQuery,'Grundgebäude');
