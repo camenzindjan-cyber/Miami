@@ -397,51 +397,33 @@ async function fetchOsmZone(zoneKey,signal){
  ];
  async function request(query,label){
   const errors=[];
-  // Safari blockiert bzw. behandelt cross-origin form-POSTs je nach CORS-Antwort
-  // empfindlich. GET ohne Custom-Header vermeidet den OPTIONS-Preflight.
-  const transports=['GET','POST'];
+  // Safari-schonende GET-Anfragen ohne CORS-Preflight; kurze Einzel-Timeouts.
   for(const endpoint of endpoints){
+   if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
    const endpointHost=endpoint.match(/^https:\/\/([^/]+)/)?.[1]||'Overpass';
-   for(const method of transports){
-    for(let retry=0;retry<2;retry++){
-     if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
-     geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost} (${method})${retry?' · Wiederholung':''} …`;
-     const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort(),25000);
-     const abortAttempt=()=>attempt.abort();
-     signal.addEventListener('abort',abortAttempt,{once:true});
-     try{
-      const url=method==='GET'?`${endpoint}?data=${encodeURIComponent(query)}`:endpoint;
-      const options=method==='GET'
-       ?{method:'GET',signal:attempt.signal,cache:'no-store'}
-       :{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query),signal:attempt.signal,cache:'no-store'};
-      const response=await fetch(url,options);
-      const responseText=await response.text();
-      if(!response.ok){
-       const detail=responseText.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,100);
-       errors.push(`${endpointHost} ${method}: HTTP ${response.status}${detail?' – '+detail:''}`);
-       if([429,502,503,504].includes(response.status)&&retry===0){await new Promise(resolve=>setTimeout(resolve,1000));continue;}
-       break;
-      }
-      let data;
-      try{data=JSON.parse(responseText);}catch{
-       const detail=responseText.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,100);
-       errors.push(`${endpointHost} ${method}: keine JSON-Antwort${detail?' – '+detail:''}`);
-       break;
-      }
-      if(!Array.isArray(data.elements)){
-       errors.push(`${endpointHost} ${method}: Antwort ohne OSM-Elemente${data.remark?' – '+String(data.remark).slice(0,100):''}`);
-       break;
-      }
-      if(data.remark){errors.push(`${endpointHost} ${method}: ${String(data.remark).slice(0,120)}`);break;}
-      return data;
-     }catch(error){
-      if(signal.aborted)throw error;
-      errors.push(`${endpointHost} ${method}: ${error?.name||'Fehler'}${error?.message?': '+String(error.message).slice(0,100):''}`);
-     }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
+   geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost} (GET) …`;
+   const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort(),12000);
+   const abortAttempt=()=>attempt.abort();
+   signal.addEventListener('abort',abortAttempt,{once:true});
+   try{
+    const response=await fetch(`${endpoint}?data=${encodeURIComponent(query)}`,{method:'GET',signal:attempt.signal,cache:'no-store'});
+    const responseText=await response.text();
+    if(!response.ok){
+     const detail=responseText.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,100);
+     errors.push(`${endpointHost}: HTTP ${response.status}${detail?' – '+detail:''}`);
+     continue;
     }
-   }
+    let data;
+    try{data=JSON.parse(responseText);}catch{errors.push(`${endpointHost}: ungültige JSON-Antwort`);continue;}
+    if(!Array.isArray(data.elements)){errors.push(`${endpointHost}: Antwort ohne OSM-Elemente`);continue;}
+    if(data.remark){errors.push(`${endpointHost}: ${String(data.remark).slice(0,120)}`);continue;}
+    return data;
+   }catch(error){
+    if(signal.aborted)throw error;
+    errors.push(`${endpointHost}: ${error?.name==='AbortError'?'Zeitüberschreitung nach 12 s':String(error?.message||error).slice(0,100)}`);
+   }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
   }
-  throw new Error(`${label}: Keine Overpass-Verbindung. ${errors.slice(0,4).join(' | ')}`);
+  throw new Error(`${label}: Keine Overpass-Verbindung. ${errors.join(' | ').slice(0,360)}`);
  }
  // Stadtgebiet in vier kleinere Abfragen teilen, damit Overpass nicht
  // an einer einzigen grossen Gebäudeantwort scheitert.
@@ -501,7 +483,7 @@ async function fetchOsmZone(zoneKey,signal){
 function clearGroup(group){while(group.children.length){const obj=group.children[group.children.length-1];group.remove(obj);obj.traverse?.(child=>{child.geometry?.dispose?.();if(Array.isArray(child.material))child.material.forEach(m=>m.dispose?.());else child.material?.dispose?.();});}}
 async function loadOpenStreetMap(){
  if(osmLoading)return;osmLoading=true;activeController=new AbortController();const signal=activeController.signal;
- const timeout=setTimeout(()=>activeController?.abort('Gesamtzeitlimit: OSM-Import nach 110 Sekunden beendet'),110000);
+ const timeout=setTimeout(()=>activeController?.abort('Gesamtzeitlimit: OSM-Import nach 240 Sekunden beendet'),240000);
  loadButton.disabled=true;cancelButton.disabled=false;loadButton.textContent='Lade …';
  const zoneKey=zoneSelect.value,zone=zones[zoneKey];geoStatus.textContent=`${zone.label}: Geodaten werden geladen …`;
  try{
