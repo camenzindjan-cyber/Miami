@@ -201,15 +201,14 @@ jobs:
           page.on('pageerror', error => pageErrors.push(error.message));
           let result;
           try {
-            const response = await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
-            if (!response?.ok()) throw new Error('Mobile-Testseite antwortet nicht mit HTTP 200');
-            const frame = page.frameLocator('#app');
-            await frame.locator('#scene').waitFor({ timeout: 30000 });
-            await frame.locator('#hud').waitFor({ timeout: 10000 });
-            await frame.locator('canvas').waitFor({ timeout: 30000 });
-            const title = await frame.locator('h1').textContent();
+            const response = await page.goto('http://127.0.0.1:4173/app.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            if (!response?.ok()) throw new Error('Miami-3D-Anwendung antwortet nicht mit HTTP 200');
+            await page.locator('#scene').waitFor({ timeout: 30000 });
+            await page.locator('#hud').waitFor({ timeout: 10000 });
+            await page.locator('canvas').waitFor({ timeout: 30000 });
+            const title = await page.locator('#hud h1').textContent();
             if (!title?.includes('MIAMI 3D')) throw new Error('Anwendungstitel fehlt oder ist unerwartet');
-            const performanceMetrics = await frame.locator('body').evaluate(async () => {
+            const performanceMetrics = await page.locator('body').evaluate(async () => {
               const nav = performance.getEntriesByType('navigation')[0];
               const resources = performance.getEntriesByType('resource');
               const start = performance.now();
