@@ -30,7 +30,7 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
   <div class="controls">
     <button id="day" class="active">Tag</button><button id="night">Nacht</button>
     <button id="traffic" class="active">Verkehr: An</button><button id="people" class="active">Passanten: An</button>
-    <select id="zoneSelect" aria-label="Stadtbereich" style="border:1px solid #ffffff30;border-radius:9px;background:#17354a;color:#eaf6ff;padding:8px;font-size:12px"><option value="downtown">Downtown</option><option value="brickell">Brickell</option><option value="wynwood">Wynwood</option><option value="miamiBeach">Miami Beach</option></select><button id="loadOSM">Stadtbereich laden</button><button id="cancelOSM" disabled>Import abbrechen</button><button id="reset">Ansicht zurücksetzen</button><button id="exportAudit" disabled>NE-003-Bericht exportieren</button>
+    <select id="zoneSelect" aria-label="Stadtbereich" style="border:1px solid #ffffff30;border-radius:9px;background:#17354a;color:#eaf6ff;padding:8px;font-size:12px"><option value="downtown">Downtown</option><option value="brickell">Brickell</option><option value="wynwood">Wynwood</option><option value="littleHavana">Little Havana</option><option value="baysidePort">Bayside &amp; Hafen</option><option value="miamiBeach">Miami Beach</option></select><button id="loadOSM">Stadtbereich laden</button><button id="cancelOSM" disabled>Import abbrechen</button><button id="reset">Ansicht zurücksetzen</button><button id="exportAudit" disabled>NE-003-Bericht exportieren</button>
   </div>
 </section>
 <div id="legend"><div><span class="dot" style="background:#54c8bd"></span>Wasser / Biscayne Bay</div><div><span class="dot" style="background:#e9c7a1"></span>Stadtgebiet</div><div><span class="dot" style="background:#f4a261"></span>Bewegter Verkehr</div></div>
@@ -456,6 +456,8 @@ const zones={
  downtown:{label:'Downtown Miami',bbox:'25.755,-80.225,25.795,-80.165',center:{lat:25.775,lon:-80.195}},
  brickell:{label:'Brickell',bbox:'25.750,-80.205,25.770,-80.185',center:{lat:25.760,lon:-80.195}},
  wynwood:{label:'Wynwood',bbox:'25.795,-80.205,25.815,-80.185',center:{lat:25.805,lon:-80.195}},
+ littleHavana:{label:'Little Havana',bbox:'25.760,-80.235,25.785,-80.205',center:{lat:25.7725,lon:-80.220}},
+ baysidePort:{label:'Bayside & Port of Miami',bbox:'25.765,-80.185,25.795,-80.145',center:{lat:25.780,lon:-80.165}},
  miamiBeach:{label:'Miami Beach',bbox:'25.775,-80.145,25.805,-80.115',center:{lat:25.790,lon:-80.130}}
 };
 function focusZone(zoneKey){
