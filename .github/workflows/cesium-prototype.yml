@@ -69,7 +69,7 @@ jobs:
               status: document.querySelector('#status').textContent,
               viewport: { width: innerWidth, height: innerHeight }
             }));
-            if (state.cesiumVersion !== '1.148') throw new Error('Unexpected Cesium version: ' + state.cesiumVersion);
+            if (!state.cesiumVersion.startsWith('1.148.')) throw new Error('Unexpected Cesium version: ' + state.cesiumVersion);
             if (!state.canvasCount) throw new Error('Cesium canvas missing');
             if (errors.length) throw new Error(errors.join(' | '));
             console.log(JSON.stringify({ status: 'passed', ...state, pageErrors: errors }, null, 2));
