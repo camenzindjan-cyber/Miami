@@ -822,7 +822,6 @@ function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDel
  waterUpdateAccumulator+=dt;if(waterUpdateAccumulator>=waterUpdateInterval){waterUpdateAccumulator%=waterUpdateInterval;const pos=waterGeo.attributes.position;for(let i=0;i<pos.count;i++){const x=originalWater[i*3],z=originalWater[i*3+2];pos.array[i*3+1]=Math.sin(x*.055+elapsed*1.3)*.28+Math.cos(z*.07+elapsed)*.18;}pos.needsUpdate=true;waterGeo.computeVertexNormals();}
  if(trafficOn){for(const c of carData){c.t=(c.t+c.speed*dt*2.3)%1;const p=roadPoint(c.t,c.loop,c.lane);c.mesh.position.set(p[0],p[1],p[2]);c.mesh.rotation.y=p[3];}}
  if(peopleOn)updatePeople(elapsed);
- clouds.position.x=Math.sin(elapsed*.025)*5;
  renderer.render(scene,camera);
 }
 animate();
