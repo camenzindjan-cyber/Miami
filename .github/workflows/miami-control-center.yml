@@ -166,7 +166,17 @@ jobs:
           const browserType = { chromium, firefox, webkit }[process.env.BROWSER];
           const browser = await browserType.launch({
             headless: true,
-            ...(process.env.BROWSER === 'chromium' ? { args: ['--use-gl=angle', '--use-angle=swiftshader'] } : {})
+            ...(process.env.BROWSER === 'chromium' ? { args: ['--use-gl=angle', '--use-angle=swiftshader'] } : {}),
+            ...(process.env.BROWSER === 'firefox' ? {
+              firefoxUserPrefs: {
+                'webgl.disabled': false,
+                'webgl.force-enabled': true,
+                'webgl.enable-webgl2': true,
+                'webgl.software': true,
+                'gfx.webrender.software': true,
+                'layers.acceleration.force-enabled': true
+              }
+            } : {})
           });
           const viewport = {
             name: process.env.VIEWPORT_NAME,
