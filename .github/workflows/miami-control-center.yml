@@ -243,7 +243,7 @@ jobs:
               };
             });
             if (process.env.BROWSER === 'chromium' && process.env.VIEWPORT_NAME === 'mobile') {
-              await page.locator('#loadOSM').click();
+              // Mobile startet den OSM-Import automatisch; das HUD und sein Importknopf sind absichtlich verborgen.
               try {
                 await page.waitForFunction(() => {
                   const text = document.querySelector('#geoStatus')?.textContent || '';
