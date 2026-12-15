@@ -142,6 +142,13 @@ jobs:
           node-version: 22
       - name: Playwright installieren
         run: npm install --no-save playwright
+      - name: WebKit-Systemabhängigkeiten installieren
+        if: matrix.browser == 'webkit'
+        run: |
+          # Der Microsoft-Runner-Feed liefert zeitweise 403 und ist für Playwright nicht erforderlich.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -iname '*microsoft*' -delete
+          sudo apt-get update
+          sudo npx playwright install-deps webkit
       - name: Browser installieren
         run: npx playwright install ${{ matrix.browser }}
       - name: Firefox-Grafikstack für WebGL vorbereiten
