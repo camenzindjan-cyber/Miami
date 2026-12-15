@@ -473,27 +473,47 @@ function openGeoCache(){return new Promise((resolve,reject)=>{if(!('indexedDB' i
 async function cacheGet(key){try{const db=await openGeoCache();if(!db)return null;return await new Promise((resolve,reject)=>{const r=db.transaction('osm','readonly').objectStore('osm').get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}catch{return null;}}
 async function cachePut(key,value){try{const db=await openGeoCache();if(!db)return;await new Promise((resolve,reject)=>{const tx=db.transaction('osm','readwrite');tx.objectStore('osm').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch{/* Cache bleibt optional; Import darf daran nicht scheitern. */}}
 async function fetchOsmZone(zoneKey,signal){
- const zone=zones[zoneKey],cacheKey='v4:'+zoneKey;
+ const zone=zones[zoneKey],cacheKey='v5:'+zoneKey;
  const cached=await cacheGet(cacheKey);if(cached?.elements?.length)return {data:cached,cached:true};
- // Use the official Overpass endpoint; avoid the failing private.coffee fallback and POST path.
- const endpoint='https://overpass-api.de/api/interpreter';
+ // Mehrere öffentliche Overpass-Instanzen: 502/503 einer Instanz darf den Import nicht stoppen.
+ // Ausschließlich GET mit URLSearchParams; keine POST- oder private.coffee-Fallbacks.
+ const endpoints=[
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.nchc.org.tw/api/interpreter'
+ ];
  async function request(query,label){
-  const endpointHost='overpass-api.de';
-  geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost} …`;
   const params=new URLSearchParams();params.set('data',query);
-  const url=endpoint+'?'+params.toString();
-  if(url.length>1800)throw new Error(`${label}: GET-Anfrage zu lang (${url.length} Zeichen)`);
-  try{
-   const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort('Server-Zeitlimit nach 16 Sekunden'),16000);
-   const abortAttempt=()=>attempt.abort(signal.reason||'Import abgebrochen');
-   signal.addEventListener('abort',abortAttempt,{once:true});
-   try{
-    const response=await fetch(url,{method:'GET',signal:attempt.signal,cache:'no-store',mode:'cors'});
-    if(!response.ok)throw new Error(`${endpointHost}: HTTP ${response.status}`);
-    const data=await response.json();if(!Array.isArray(data.elements))throw new Error('Ungültiges Overpass-Datenformat');
-    return data;
-   }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
-  }catch(error){if(signal.aborted)throw error;throw new Error(`${endpointHost} [GET]: ${error?.name||'Error'}: ${error?.message||String(error)}`);}
+  const errors=[];
+  for(const endpoint of endpoints){
+   const endpointHost=new URL(endpoint).host,url=endpoint+'?'+params.toString();
+   if(url.length>1800)throw new Error(`${label}: GET-Anfrage zu lang (${url.length} Zeichen)`);
+   for(let retry=0;retry<2;retry++){
+    if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
+    geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost}${retry?' (Wiederholung)':''} …`;
+    const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort('Zeitlimit nach 18 Sekunden'),18000);
+    const abortAttempt=()=>attempt.abort(signal.reason||'Import abgebrochen');
+    signal.addEventListener('abort',abortAttempt,{once:true});
+    try{
+     const response=await fetch(url,{method:'GET',signal:attempt.signal,cache:'no-store',mode:'cors'});
+     if(!response.ok){
+      const failure=new Error(`${endpointHost}: HTTP ${response.status}`);
+      if([400,401,403,404].includes(response.status))throw failure;
+      errors.push(failure.message);
+      if(retry===0&&[429,502,503,504].includes(response.status)){await new Promise(resolve=>setTimeout(resolve,900));continue;}
+      break;
+     }
+     const data=await response.json();
+     if(!Array.isArray(data.elements))throw new Error(`${endpointHost}: ungültiges Overpass-Datenformat`);
+     return data;
+    }catch(error){
+     if(signal.aborted)throw error;
+     errors.push(`${endpointHost}: ${error?.name||'Error'}: ${error?.message||String(error)}`);
+     if(retry===0)await new Promise(resolve=>setTimeout(resolve,500));
+    }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
+   }
+  }
+  throw new Error(`${label}: Alle Overpass-Server fehlgeschlagen. ${errors.join(' | ')}`);
  }
  const baseQuery=`[out:json][timeout:30];(way["building"](${zone.bbox});relation["building"](${zone.bbox}););out body geom;`;
  const base=await request(baseQuery,'Grundgebäude');
