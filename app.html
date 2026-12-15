@@ -396,43 +396,52 @@ async function fetchOsmZone(zoneKey,signal){
   'https://overpass-api.de/api/interpreter'
  ];
  async function request(query,label){
-  const params=new URLSearchParams();params.set('data',query);
   const errors=[];
+  // Safari blockiert bzw. behandelt cross-origin form-POSTs je nach CORS-Antwort
+  // empfindlich. GET ohne Custom-Header vermeidet den OPTIONS-Preflight.
+  const transports=['GET','POST'];
   for(const endpoint of endpoints){
-   const endpointHost=new URL(endpoint).host;
-   for(let retry=0;retry<2;retry++){
-    if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
-    geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost}${retry?' (Wiederholung)':''} …`;
-    const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort('Zeitlimit nach 25 Sekunden'),25000);
-    const abortAttempt=()=>attempt.abort(signal.reason||'Import abgebrochen');
-    signal.addEventListener('abort',abortAttempt,{once:true});
-    try{
-     const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal:attempt.signal,cache:'no-store'});
-     const responseText=await response.text();
-     if(!response.ok){
-      const detail=responseText.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,180);
-      const failure=new Error(`${endpointHost}: HTTP ${response.status}${detail?' – '+detail:''}`);
-      if([400,401,403,404].includes(response.status))throw failure;
-      errors.push(failure.message);
-      if(retry===0&&[429,502,503,504].includes(response.status)){await new Promise(resolve=>setTimeout(resolve,1200));continue;}
-      break;
-     }
-     let data;
-     try{data=JSON.parse(responseText);}catch{
-      const detail=responseText.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,160);
-      throw new Error(`${endpointHost}: keine gültige JSON-Antwort${detail?' – '+detail:''}`);
-     }
-     if(!Array.isArray(data.elements))throw new Error(`${endpointHost}: Antwort enthält keine OSM-Elemente${data.remark?': '+String(data.remark).slice(0,160):''}`);
-     if(data.remark)throw new Error(`${endpointHost}: Overpass meldet ${String(data.remark).slice(0,180)}`);
-     return data;
-    }catch(error){
-     if(signal.aborted)throw error;
-     errors.push(`${endpointHost}: ${error?.name||'Error'}: ${error?.message||String(error)}`);
-     if(retry===0)await new Promise(resolve=>setTimeout(resolve,500));
-    }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
+   const endpointHost=endpoint.match(/^https:\/\/([^/]+)/)?.[1]||'Overpass';
+   for(const method of transports){
+    for(let retry=0;retry<2;retry++){
+     if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
+     geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost} (${method})${retry?' · Wiederholung':''} …`;
+     const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort(),25000);
+     const abortAttempt=()=>attempt.abort();
+     signal.addEventListener('abort',abortAttempt,{once:true});
+     try{
+      const url=method==='GET'?`${endpoint}?data=${encodeURIComponent(query)}`:endpoint;
+      const options=method==='GET'
+       ?{method:'GET',signal:attempt.signal,cache:'no-store'}
+       :{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query),signal:attempt.signal,cache:'no-store'};
+      const response=await fetch(url,options);
+      const responseText=await response.text();
+      if(!response.ok){
+       const detail=responseText.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,100);
+       errors.push(`${endpointHost} ${method}: HTTP ${response.status}${detail?' – '+detail:''}`);
+       if([429,502,503,504].includes(response.status)&&retry===0){await new Promise(resolve=>setTimeout(resolve,1000));continue;}
+       break;
+      }
+      let data;
+      try{data=JSON.parse(responseText);}catch{
+       const detail=responseText.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,100);
+       errors.push(`${endpointHost} ${method}: keine JSON-Antwort${detail?' – '+detail:''}`);
+       break;
+      }
+      if(!Array.isArray(data.elements)){
+       errors.push(`${endpointHost} ${method}: Antwort ohne OSM-Elemente${data.remark?' – '+String(data.remark).slice(0,100):''}`);
+       break;
+      }
+      if(data.remark){errors.push(`${endpointHost} ${method}: ${String(data.remark).slice(0,120)}`);break;}
+      return data;
+     }catch(error){
+      if(signal.aborted)throw error;
+      errors.push(`${endpointHost} ${method}: ${error?.name||'Fehler'}${error?.message?': '+String(error.message).slice(0,100):''}`);
+     }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
+    }
    }
   }
-  throw new Error(`${label}: Alle Overpass-Server fehlgeschlagen. ${errors.join(' | ')}`);
+  throw new Error(`${label}: Keine Overpass-Verbindung. ${errors.slice(0,4).join(' | ')}`);
  }
  // Stadtgebiet in vier kleinere Abfragen teilen, damit Overpass nicht
  // an einer einzigen grossen Gebäudeantwort scheitert.
@@ -464,7 +473,7 @@ async function fetchOsmZone(zoneKey,signal){
   for(const element of tileData.elements||[])if(element.tags?.building)buildingMap.set(`${element.type}:${element.id}`,element);
  }
  const buildings=[...buildingMap.values()];
- if(!buildings.length)throw new Error(`Keine Gebäude erhalten. ${failedTiles.join(' | ')||'Alle vier Stadtteil-Abfragen lieferten keine Daten.'}`);
+ if(!buildings.length)throw new Error(`Keine Gebäude erhalten. ${failedTiles.map(x=>x.replace(/Teil \\d+: /,'')).join(' || ').slice(0,520)||'Alle vier Stadtteil-Abfragen lieferten keine Daten.'}`);
  geoStatus.textContent=`${zone.label}: ${buildings.length.toLocaleString('de-CH')} Grundgebäude geladen · Straßen werden nachgeladen …`;
  let roads=[];
  try{const roadQuery=`[out:json][timeout:20];way["highway"](${zone.bbox});out body geom;`;const roadData=await request(roadQuery,'Straßennetz');roads=roadData.elements||[];}
