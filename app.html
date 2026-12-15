@@ -481,8 +481,11 @@ async function fetchOsmZone(zoneKey,signal){
   for(const endpoint of endpoints){
    geoStatus.textContent=`${zone.label}: ${label} – ${new URL(endpoint).hostname} …`;
    for(const method of ['POST','GET']){
+    const url=method==='GET'?endpoint+'?data='+encodeURIComponent(query):endpoint;
+    // iOS Safari rejects very long GET URLs with "The string did not match the expected pattern".
+    // Overpass queries are sent as POST first; GET is only a fallback for short URLs.
+    if(method==='GET'&&url.length>1800)continue;
     try{
-     const url=method==='GET'?endpoint+'?data='+encodeURIComponent(query):endpoint;
      const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort('Server-Zeitlimit nach 16 Sekunden'),16000);
      const abortAttempt=()=>attempt.abort(signal.reason||'Import abgebrochen');
      signal.addEventListener('abort',abortAttempt,{once:true});
