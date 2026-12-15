@@ -142,11 +142,9 @@ const water=new THREE.Mesh(waterGeo,waterMat); water.position.set(95,-.7,-35); w
 const waterPositions=waterGeo.attributes.position;
 const originalWater=waterPositions.array.slice();
 
-const landMat=mat(0xc9b89a), sandMat=mat(0xe6c99b), roadMat=mat(0x343d43), sidewalkMat=mat(0xaaa69a), lineMat=mat(0xe9e0c8);
-const land=new THREE.Mesh(new THREE.BoxGeometry(260,2,210),landMat); land.position.set(-25,-1.25,-15); land.receiveShadow=true; scene.add(land);
-// Beach / Miami Beach island
-const island=new THREE.Mesh(new THREE.BoxGeometry(76,1.2,195),sandMat); island.position.set(222,-.25,-58); island.receiveShadow=true; scene.add(island);
-const coast=new THREE.Mesh(new THREE.BoxGeometry(9,.4,190),mat(0xeed8ad)); coast.position.set(181,-.1,-58); scene.add(coast);
+// Keine künstlichen rechteckigen Land-/Inselflächen: Landgeometrie muss aus
+// geografischen OSM-Küsten- und Flächendaten entstehen.
+const roadMat=mat(0x343d43), sidewalkMat=mat(0xaaa69a), lineMat=mat(0xe9e0c8);
 
 const city=new THREE.Group(); scene.add(city);
 const buildingMats=[0xd8c8b4,0xb7c7ca,0xe6dfd0,0x9eafb5,0xd9bca0,0x829ba7,0xe8d3b4].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.52,metalness:.12}));
@@ -775,11 +773,11 @@ async function loadOpenStreetMap(){
   window.__MIAMI_NE003_ROOF_CONNECTION_AUDIT__={...roofConnectionAudit,roofSurfacesExcludedFromClosedMeshAudit:meshAudit.roofSurfacesExcluded,generatedAt:new Date().toISOString(),zone:zoneKey};
   console.info('[NE-003] Imported building mesh audit',window.__MIAMI_NE003_MESH_AUDIT__);
   if(!buildingCount)throw new Error('Keine verwendbaren Gebäude in diesem Stadtbereich gefunden.');
-  city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmVegetation.visible=true;osmLoaded=true;focusZone(zoneKey);
+  city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmWater.visible=true;osmVegetation.visible=true;osmLoaded=true;focusZone(zoneKey);
   const roadIssues=Object.entries(roadDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine';
   const pct=value=>buildingCount?Math.round(value/buildingCount*100):0;geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} OSM-Gebäude · ${relationCount} Multipolygone · ${buildingPartCount} Gebäudeteile · ${buildingPartGeometryCount} gültige Grundrisse · ${buildingPartAssignedCount} zugeordnet · ${buildingPartRenderedCount} gerendert · ${buildingPartWindowCount} Teil-Fenster · Teile-Höhen ${buildingPartHeightCount}, Etagen ${buildingPartLevelCount}, Sockelhöhen ${buildingPartMinHeightCount} · Typen ${Array.from(buildingPartTypes).slice(0,5).map(([type,count])=>type+': '+count).join(', ')||'keine'} · ${roadCount.toLocaleString('de-CH')} OSM-Straßen · ${coastlineCount} OSM-Küstenlinien · ${waterAreaCount} Wasserflächen · ${windowCount.toLocaleString('de-CH')} Fenster · ${treeCount.toLocaleString('de-CH')} OSM-Bäume · ${greenAreaCount} Grünflächen · Höhen: ${pct(sourceCoverage.explicitHeight)}% explizit, ${pct(sourceCoverage.levelHeight)}% aus Etagen, ${pct(sourceCoverage.estimatedHeight)}% geschätzt · Fassadenmaterial ${pct(sourceCoverage.facadeMaterial)}% · Fassadenfarbe ${pct(sourceCoverage.facadeColor)}% · Dachform ${pct(sourceCoverage.roofShape)}% · Dachmaterial ${pct(sourceCoverage.roofMaterial)}% · Mesh-Audit ${meshAudit.checked} geschlossene Gebäudekörper, ${meshAudit.failed} auffällig, offene Kanten ${meshAudit.openEdges}, non-manifold ${meshAudit.nonManifoldEdges}, inkonsistente Normalen-/Winding-Kanten ${meshAudit.inconsistentWindingEdges}, doppelte Dreiecke ${meshAudit.duplicateTriangles}, Nullflächen ${meshAudit.degenerateTriangles}, ungültige Dreiecksindizes ${meshAudit.invalidTriangleIndices} · Fassadenprüfung ${facadeAudit.checked}, ${facadeAudit.failed} auffällig, fehlende Seiten-Dreiecke ${facadeAudit.missingTriangles} · Dach-Wand-Prüfung ${roofConnectionAudit.checked}, ${roofConnectionAudit.failed} Anschlüsse auffällig · ${skipped} übersprungen · Gebäudefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'} · Straßenfehler: ${roadIssues} · OSM-Knoten: ${junctionDiagnostics.sharedNodes} gemeinsam, ${junctionDiagnostics.sameLevelCandidates} Kreuzungskandidaten, ${junctionDiagnostics.gradeSeparated} höhengetrennt, ${junctionDiagnostics.missingNodeIds} ohne Knotennummern${result.cached?' · Cache':''} · Quelle: © OpenStreetMap-Mitwirkende`;
   document.querySelector('#status').textContent=`OSM-Daten aktiv · ${zone.label}`;loadButton.textContent='Bereich geladen';
- }catch(error){const message=signal.aborted?(signal.reason==='timeout'?'Zeitüberschreitung nach 55 Sekunden':'Import abgebrochen'):`${error?.name||'Error'}: ${error?.message||String(error)}`;console.error('[Miami OSM Import]',{zone:zoneKey,name:error?.name,message:error?.message,stack:error?.stack});city.visible=true;osmBuildings.visible=false;osmRoads.visible=false;osmVegetation.visible=false;geoStatus.textContent=`${zone.label}: ${message}. Prozedurale Stadt bleibt verfügbar.`;loadButton.textContent='Erneut versuchen';}
+ }catch(error){const message=signal.aborted?(signal.reason==='timeout'?'Zeitüberschreitung nach 55 Sekunden':'Import abgebrochen'):`${error?.name||'Error'}: ${error?.message||String(error)}`;console.error('[Miami OSM Import]',{zone:zoneKey,name:error?.name,message:error?.message,stack:error?.stack});city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=false;osmRoads.visible=false;osmWater.visible=false;osmVegetation.visible=false;geoStatus.textContent=`${zone.label}: ${message}. Reale Geodaten konnten nicht geladen werden; Platzhalterstadt bleibt deaktiviert.`;loadButton.textContent='Erneut versuchen';}
  finally{clearTimeout(timeout);osmLoading=false;activeController=null;loadButton.disabled=false;cancelButton.disabled=true;}
 }
 loadButton.addEventListener('click',loadOpenStreetMap);
@@ -794,9 +792,7 @@ if(auditExportButton)auditExportButton.addEventListener('click',()=>{
 });
 
 
-// Simple clouds
-const clouds=new THREE.Group();scene.add(clouds);
-for(let i=0;i<12;i++){const c=new THREE.Group();for(let j=0;j<4;j++){const puff=new THREE.Mesh(new THREE.SphereGeometry(3+rand()*2,10,8),new THREE.MeshStandardMaterial({color:0xf5f7f3,roughness:1}));puff.position.set(j*3,rand()*1.2,rand()*2);c.add(puff);}c.position.set(-140+rand()*280,65+rand()*25,-120+rand()*230);clouds.add(c);}
+// Künstliche Kugelwolken entfernt. Eine echte Atmosphäre folgt als separates Rendering-Modul.
 
 let night=false,trafficOn=true,peopleOn=true;
 function setNight(value){night=value;scene.background=new THREE.Color(value?0x08172d:0x9bc6d5);scene.fog.color.copy(scene.background);sun.intensity=value?.42:3;sun.color.set(value?0x8aa8ff:0xffe3bd);scene.children.find(o=>o.isHemisphereLight).intensity=value?.38:2;
@@ -815,7 +811,8 @@ document.querySelector('#day').onclick=()=>setNight(false);document.querySelecto
 document.querySelector('#traffic').onclick=()=>{trafficOn=!trafficOn;vehicles.visible=trafficOn;document.querySelector('#traffic').textContent='Verkehr: '+(trafficOn?'An':'Aus');};
 document.querySelector('#people').onclick=()=>{peopleOn=!peopleOn;pedestrians.visible=peopleOn;document.querySelector('#people').textContent='Passanten: '+(peopleOn?'An':'Aus');};
 document.querySelector('#reset').onclick=()=>{if(osmLoaded)focusZone(zoneSelect.value);else{camera.position.set(115,105,145);controls.target.set(0,5,0);controls.update();}};
-document.querySelector('#status').textContent=`3D-Szene bereit · ${city.children.length} Gebäude · ${carData.length} Fahrzeuge · ${people.length} Passanten`;
+city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=false;osmRoads.visible=false;osmWater.visible=false;osmVegetation.visible=false;
+ document.querySelector('#status').textContent='3D-Szene bereit · warte auf reale OSM-Geodaten';
 
 const clock=new THREE.Clock();let elapsed=0,frameCounter=0,fpsStamp=performance.now(),fpsValue=0;
 const waterUpdateInterval=isMobile?1/24:1/30;let waterUpdateAccumulator=0;
