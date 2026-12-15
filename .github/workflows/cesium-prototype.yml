@@ -1,0 +1,70 @@
+name: Miami Cesium prototype smoke test
+
+on:
+  push:
+    branches: [test/mobile-browser]
+    paths:
+      - "cesium.html"
+      - ".github/workflows/cesium-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cesium-prototype-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cesium-mobile-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: npm install --no-save playwright
+      - name: Install Chromium
+        run: npx playwright install chromium
+      - name: Start local web server
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 > /tmp/miami-cesium-http.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/cesium.html >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/miami-cesium-http.log
+          exit 1
+      - name: Test Cesium initialization on mobile viewport
+        run: |
+          node --input-type=module <<'NODE'
+          import { chromium } from 'playwright';
+          const browser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader'] });
+          const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+          const errors = [];
+          page.on('pageerror', error => errors.push(error.message));
+          try {
+            const response = await page.goto('http://127.0.0.1:4173/cesium.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            if (!response?.ok()) throw new Error('cesium.html did not return HTTP 200');
+            await page.locator('#cesiumContainer canvas').waitFor({ timeout: 60000 });
+            await page.waitForFunction(() => window.Cesium && document.querySelector('#status')?.textContent.includes('Globus und OSM-Karte initialisiert'), { timeout: 60000 });
+            const state = await page.evaluate(() => ({
+              cesiumVersion: Cesium.VERSION,
+              canvasCount: document.querySelectorAll('#cesiumContainer canvas').length,
+              camera: Cesium.Cartographic.fromCartesian(viewerCameraPosition()).toString(),
+              status: document.querySelector('#status').textContent,
+              viewport: { width: innerWidth, height: innerHeight }
+            }));
+            function viewerCameraPosition() { return window.__miamiCesiumViewer.camera.position; }
+            if (state.cesiumVersion !== '1.148') throw new Error('Unexpected Cesium version: ' + state.cesiumVersion);
+            if (!state.canvasCount) throw new Error('Cesium canvas missing');
+            if (errors.length) throw new Error(errors.join(' | '));
+            console.log(JSON.stringify({ status: 'passed', ...state, pageErrors: errors }, null, 2));
+          } finally {
+            await browser.close();
+          }
+          NODE
