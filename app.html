@@ -17,10 +17,10 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
 #legend{position:fixed;right:16px;top:16px;padding:10px 12px;border-radius:11px;background:#071827b8;color:#cfe0e9;font-size:11px;line-height:1.7}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}
 @media(max-width:600px){#hud{touch-action:none;left:10px;top:58px;width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 150px);padding:12px}#legend{display:none}#help{font-size:10px;white-space:normal;width:calc(100vw - 24px);bottom:max(12px,env(safe-area-inset-bottom))}.controls{gap:8px}.controls button,.controls select{min-height:42px;font-size:14px}}
-#hudToggle{position:fixed;left:14px;top:max(14px,env(safe-area-inset-top));z-index:10;width:48px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px solid #ffffff65;border-radius:10px;background:#17354a;color:#eaf6ff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 4px 16px #0005;pointer-events:auto}#hudToggle span{display:block;width:22px;height:3px;border-radius:2px;background:#eaf6ff;pointer-events:none}#hud.hidden{display:none}@media(max-width:600px){#hudToggle{left:10px;top:max(10px,env(safe-area-inset-top))}}/* Immersive Stadtansicht: keine ungefragten HUD-/Menü-Overlays über der Karte. Die Steuerlogik bleibt intern für Import und Diagnose erhalten. */#hud,#hudToggle,#legend,#help{display:none!important}</style>
+#hudToggle{position:fixed;left:14px;top:max(14px,env(safe-area-inset-top));z-index:10;width:48px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px solid #ffffff65;border-radius:10px;background:#17354a;color:#eaf6ff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 4px 16px #0005;pointer-events:auto}#hudToggle span{display:block;width:22px;height:3px;border-radius:2px;background:#eaf6ff;pointer-events:none}#hud.hidden{display:none}@media(max-width:600px){#hudToggle{left:10px;top:max(10px,env(safe-area-inset-top))}}#sceneStatus{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;max-width:calc(100vw - 28px);padding:10px 14px;border:1px solid #ffffff35;border-radius:12px;background:#071827eF;color:#eaf6ff;font:12px/1.45 system-ui,Arial,sans-serif;text-align:center;box-shadow:0 6px 24px #0005;pointer-events:none;display:none}#sceneStatus.visible{display:block}#sceneStatus.error{border-color:#e69b76;color:#ffe0ce}#sceneStatus.success{border-color:#73c8a9;color:#d7fff0}/* Immersive Stadtansicht: keine ungefragten HUD-/Menü-Overlays über der Karte. Die Steuerlogik bleibt intern für Import und Diagnose erhalten. */#hud,#hudToggle,#legend,#help{display:none!important}</style>
 </head>
 <body>
-<div id="scene"></div>
+<div id="scene"></div>\n<div id="sceneStatus" role="status" aria-live="polite"></div>
 <button id="hudToggle" type="button" aria-label="Menü ausblenden" title="Menü ausblenden" aria-controls="hud" aria-expanded="true"><span></span><span></span><span></span></button>
 <section id="hud">
   <h1>MIAMI 3D</h1>
@@ -40,7 +40,7 @@ button:hover,button.active{background:#267b83;border-color:#7de2d4}
 </script>
 <script>
 (()=>{const status=()=>document.querySelector('#status'),diag=()=>document.querySelector('#diag');
-const show=(kind,message)=>{const t=String(message||'Unbekannter Fehler').slice(0,240);if(status())status().textContent=kind+': '+t;if(diag())diag().textContent='Diagnose: '+kind;};
+const show=(kind,message)=>{const t=String(message||'Unbekannter Fehler').slice(0,240);if(status())status().textContent=kind+': '+t;if(diag())diag().textContent='Diagnose: '+kind;const badge=document.querySelector('#sceneStatus');if(badge){badge.textContent=kind+': '+t;badge.className='visible error';}};
 window.addEventListener('error',e=>{if(e.message)show('JavaScript-Fehler',e.message);else if(e.target&&e.target.tagName==='SCRIPT')show('Modul-Ladefehler','Three.js/OrbitControls konnten nicht geladen werden');},true);
 window.addEventListener('unhandledrejection',e=>show('Ladefehler',e.reason?.message||e.reason||'Promise abgelehnt'));
 document.addEventListener('DOMContentLoaded',()=>{const m=document.querySelector('script[type="module"]');if(m)m.addEventListener('error',()=>show('Modul-Ladefehler','Three.js oder OrbitControls nicht erreichbar'));});
@@ -153,6 +153,15 @@ const osmWater=new THREE.Group(); scene.add(osmWater);
 const osmVegetation=new THREE.Group(); scene.add(osmVegetation);
 let osmLoaded=false, osmLoading=false;
 const geoStatus=document.querySelector('#geoStatus');
+const sceneStatus=document.querySelector('#sceneStatus');
+const updateSceneStatus=()=>{
+ const value=geoStatus.textContent.trim();
+ if(!value)return;
+ sceneStatus.textContent=value;
+ sceneStatus.className='visible'+(/fehlgeschlagen|nicht erreichbar|nicht verfügbar|Teilimport|Zeitüberschreitung|Fehler|abgebrochen/i.test(value)?' error':(/erfolgreich geladen|OSM-Daten aktiv/i.test(value)?' success':''));
+};
+new MutationObserver(updateSceneStatus).observe(geoStatus,{childList:true,characterData:true,subtree:true});
+updateSceneStatus();
 const osmCenter={lat:25.775,lon:-80.193};
 // Einheitlicher lokaler Meter-Maßstab: Längengrade werden auf Miami-Breite korrigiert.
 // 0.035 Einheiten pro Meter halten Downtown, Wynwood und Miami Beach im gemeinsamen Kameraraum.
@@ -377,8 +386,8 @@ function openGeoCache(){return new Promise((resolve,reject)=>{if(!('indexedDB' i
 async function cacheGet(key){try{const db=await openGeoCache();if(!db)return null;return await new Promise((resolve,reject)=>{const r=db.transaction('osm','readonly').objectStore('osm').get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}catch{return null;}}
 async function cachePut(key,value){try{const db=await openGeoCache();if(!db)return;await new Promise((resolve,reject)=>{const tx=db.transaction('osm','readwrite');tx.objectStore('osm').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch{/* Cache bleibt optional; Import darf daran nicht scheitern. */}}
 async function fetchOsmZone(zoneKey,signal){
- const zone=zones[zoneKey],cacheKey='v7:'+zoneKey;
- const cached=await cacheGet(cacheKey);if(cached?.elements?.length)return {data:cached,cached:true};
+ const zone=zones[zoneKey],cacheKey='v8:'+zoneKey;
+ const cached=await cacheGet(cacheKey);if(cached?.elements?.length)return {data:cached,cached:true,partial:false,failedTiles:[]};
  // Öffentliche Overpass-Instanzen mit begrenzten Wiederholungen. Form-POST vermeidet lange URL-Parameter.
  const endpoints=[
   'https://overpass-api.de/api/interpreter',
@@ -422,9 +431,9 @@ async function fetchOsmZone(zoneKey,signal){
  const [south,west,north,east]=zone.bbox.split(',').map(Number);
  const midLat=(south+north)/2,midLon=(west+east)/2;
  const tiles=[[south,west,midLat,midLon],[south,midLon,midLat,east],[midLat,west,north,midLon],[midLat,midLon,north,east]];
- const buildingMap=new Map();
- // Nacheinander statt parallel abfragen: schont die öffentlichen Server und
- // verhindert vier gleichzeitige grosse Antworten auf mobilen Verbindungen.
+ const buildingMap=new Map(),failedTiles=[];
+ // Jede Kachel ist unabhängig: ein einzelner Overpass-/CORS-Ausfall darf
+ // die bereits geladenen Stadtteile nicht verwerfen.
  for(let index=0;index<tiles.length;index++){
   if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
   const tileCacheKey=`v7:${zoneKey}:buildings:${index}`;
@@ -432,15 +441,22 @@ async function fetchOsmZone(zoneKey,signal){
   if(!tileData?.elements?.length){
    const tileBox=tiles[index].join(',');
    const query=`[out:json][timeout:45];(way["building"](${tileBox});relation["building"](${tileBox}););out body geom;`;
-   tileData=await request(query,`Grundgebäude Teil ${index+1}/4`);
-   await cachePut(tileCacheKey,tileData);
+   try{
+    tileData=await request(query,`Grundgebäude Teil ${index+1}/4`);
+    await cachePut(tileCacheKey,tileData);
+   }catch(error){
+    if(signal.aborted)throw error;
+    failedTiles.push(`Teil ${index+1}: ${error.message}`);
+    geoStatus.textContent=`${zone.label}: Teil ${index+1}/4 nicht erreichbar – lade übrige Stadtteile weiter …`;
+    continue;
+   }
   }else{
    geoStatus.textContent=`${zone.label}: Grundgebäude Teil ${index+1}/4 aus Cache …`;
   }
   for(const element of tileData.elements||[])if(element.tags?.building)buildingMap.set(`${element.type}:${element.id}`,element);
  }
  const buildings=[...buildingMap.values()];
- if(!buildings.length)throw new Error('Der Server lieferte keine verwendbaren Grundgebäude');
+ if(!buildings.length)throw new Error(`Keine Gebäude erhalten. ${failedTiles.join(' | ')||'Alle vier Stadtteil-Abfragen lieferten keine Daten.'}`);
  geoStatus.textContent=`${zone.label}: ${buildings.length.toLocaleString('de-CH')} Grundgebäude geladen · Straßen werden nachgeladen …`;
  let roads=[];
  try{const roadQuery=`[out:json][timeout:20];way["highway"](${zone.bbox});out body geom;`;const roadData=await request(roadQuery,'Straßennetz');roads=roadData.elements||[];}
@@ -463,7 +479,7 @@ async function fetchOsmZone(zoneKey,signal){
  catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Vegetationsdaten nicht verfügbar – Gebäude bleiben erhalten`;}
  const data={elements:[...buildings,...roads,...parts,...green,...coastlines,...waterAreas]};
  await cachePut(cacheKey,data);
- return {data,cached:false,partsAvailable:parts.length>0};
+ return {data,cached:false,partsAvailable:parts.length>0,partial:failedTiles.length>0,failedTiles};
 }
 function clearGroup(group){while(group.children.length){const obj=group.children[group.children.length-1];group.remove(obj);obj.traverse?.(child=>{child.geometry?.dispose?.();if(Array.isArray(child.material))child.material.forEach(m=>m.dispose?.());else child.material?.dispose?.();});}}
 async function loadOpenStreetMap(){
@@ -687,8 +703,8 @@ async function loadOpenStreetMap(){
   city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmWater.visible=true;osmVegetation.visible=true;osmLoaded=true;focusZone(zoneKey);
   const roadIssues=Object.entries(roadDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine';
   const pct=value=>buildingCount?Math.round(value/buildingCount*100):0;geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} OSM-Gebäude · ${relationCount} Multipolygone · ${buildingPartCount} Gebäudeteile · ${buildingPartGeometryCount} gültige Grundrisse · ${buildingPartAssignedCount} zugeordnet · ${buildingPartRenderedCount} gerendert · ${buildingPartWindowCount} Teil-Fenster · Teile-Höhen ${buildingPartHeightCount}, Etagen ${buildingPartLevelCount}, Sockelhöhen ${buildingPartMinHeightCount} · Typen ${Array.from(buildingPartTypes).slice(0,5).map(([type,count])=>type+': '+count).join(', ')||'keine'} · ${roadCount.toLocaleString('de-CH')} OSM-Straßen · ${coastlineCount} OSM-Küstenlinien · ${waterAreaCount} Wasserflächen · ${windowCount.toLocaleString('de-CH')} Fenster · ${treeCount.toLocaleString('de-CH')} OSM-Bäume · ${greenAreaCount} Grünflächen · Höhen: ${pct(sourceCoverage.explicitHeight)}% explizit, ${pct(sourceCoverage.levelHeight)}% aus Etagen, ${pct(sourceCoverage.estimatedHeight)}% geschätzt · Fassadenmaterial ${pct(sourceCoverage.facadeMaterial)}% · Fassadenfarbe ${pct(sourceCoverage.facadeColor)}% · Dachform ${pct(sourceCoverage.roofShape)}% · Dachmaterial ${pct(sourceCoverage.roofMaterial)}% · Mesh-Audit ${meshAudit.checked} geschlossene Gebäudekörper, ${meshAudit.failed} auffällig, offene Kanten ${meshAudit.openEdges}, non-manifold ${meshAudit.nonManifoldEdges}, inkonsistente Normalen-/Winding-Kanten ${meshAudit.inconsistentWindingEdges}, doppelte Dreiecke ${meshAudit.duplicateTriangles}, Nullflächen ${meshAudit.degenerateTriangles}, ungültige Dreiecksindizes ${meshAudit.invalidTriangleIndices} · Fassadenprüfung ${facadeAudit.checked}, ${facadeAudit.failed} auffällig, fehlende Seiten-Dreiecke ${facadeAudit.missingTriangles} · Dach-Wand-Prüfung ${roofConnectionAudit.checked}, ${roofConnectionAudit.failed} Anschlüsse auffällig · ${skipped} übersprungen · Gebäudefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'} · Straßenfehler: ${roadIssues} · OSM-Knoten: ${junctionDiagnostics.sharedNodes} gemeinsam, ${junctionDiagnostics.sameLevelCandidates} Kreuzungskandidaten, ${junctionDiagnostics.gradeSeparated} höhengetrennt, ${junctionDiagnostics.missingNodeIds} ohne Knotennummern${result.cached?' · Cache':''} · Quelle: © OpenStreetMap-Mitwirkende`;
-  document.querySelector('#status').textContent=`OSM-Daten aktiv · ${zone.label}`;loadButton.textContent='Bereich geladen';
- }catch(error){const message=signal.aborted?(signal.reason==='timeout'?'Zeitüberschreitung nach 55 Sekunden':'Import abgebrochen'):`${error?.name||'Error'}: ${error?.message||String(error)}`;console.error('[Miami OSM Import]',{zone:zoneKey,name:error?.name,message:error?.message,stack:error?.stack});city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=false;osmRoads.visible=false;osmWater.visible=false;osmVegetation.visible=false;geoStatus.textContent=`${zone.label}: ${message}. Reale Geodaten konnten nicht geladen werden; Platzhalterstadt bleibt deaktiviert.`;loadButton.textContent='Erneut versuchen';}
+  document.querySelector('#status').textContent=`OSM-Daten aktiv · ${zone.label}`;loadButton.textContent='Bereich geladen';if(result.partial)geoStatus.textContent=`${zone.label}: Teilimport – ${buildingCount.toLocaleString('de-CH')} Gebäude geladen; nicht erreichbare Kacheln: ${result.failedTiles.join(' / ')}`;else geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} Gebäude erfolgreich geladen.`;
+ }catch(error){const message=signal.aborted?(signal.reason==='timeout'?'Zeitüberschreitung nach 55 Sekunden':'Import abgebrochen'):`${error?.name||'Error'}: ${error?.message||String(error)}`;console.error('[Miami OSM Import]',{zone:zoneKey,name:error?.name,message:error?.message,stack:error?.stack});city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=false;osmRoads.visible=false;osmWater.visible=false;osmVegetation.visible=false;geoStatus.textContent=`${zone.label}: ${message}. Import fehlgeschlagen – bitte Verbindung prüfen und erneut versuchen.`;loadButton.textContent='Erneut versuchen';}
  finally{clearTimeout(timeout);osmLoading=false;activeController=null;loadButton.disabled=false;cancelButton.disabled=true;}
 }
 loadButton.addEventListener('click',loadOpenStreetMap);
