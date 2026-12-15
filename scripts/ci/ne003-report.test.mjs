@@ -31,12 +31,13 @@ test("CSV includes per-building issues and grouped summaries", () => {
   assert.match(csv, /"issue","mesh","brickell","123"/);
   assert.match(csv, /"group","mesh","brickell","","","open_edges","1","1"/);
   assert.match(csv, /""code"":""open_edges""/);
+  assert.ok(csv.includes("\\r\\n"));
 });
 
-test("report marks when its issue sample is truncated", () => {
+test("report records complete issue detail counts", () => {
   const report = buildNe003Report({ facade: { zone: "beach", failed: 12, issues: [{ osmId: 1, code: "missing_facade_triangles" }] } });
-  assert.equal(report.summaries[0].issueSampleCount, 1);
-  assert.equal(report.summaries[0].issueSamplesTruncated, true);
+  assert.equal(report.summaries[0].issueDetailCount, 1);
+  assert.equal(report.summaries[0].issueDetailsComplete, true);
 });
 
 test("empty report input is rejected", () => {
