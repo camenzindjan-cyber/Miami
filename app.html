@@ -386,99 +386,25 @@ function openGeoCache(){return new Promise((resolve,reject)=>{if(!('indexedDB' i
 async function cacheGet(key){try{const db=await openGeoCache();if(!db)return null;return await new Promise((resolve,reject)=>{const r=db.transaction('osm','readonly').objectStore('osm').get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}catch{return null;}}
 async function cachePut(key,value){try{const db=await openGeoCache();if(!db)return;await new Promise((resolve,reject)=>{const tx=db.transaction('osm','readwrite');tx.objectStore('osm').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch{/* Cache bleibt optional; Import darf daran nicht scheitern. */}}
 async function fetchOsmZone(zoneKey,signal){
- const zone=zones[zoneKey],cacheKey='v8:'+zoneKey;
- const cached=await cacheGet(cacheKey);if(cached?.elements?.length)return {data:cached,cached:true,partial:false,failedTiles:[]};
- // Öffentliche Overpass-Instanzen mit begrenzten Wiederholungen. Form-POST vermeidet lange URL-Parameter.
- const endpoints=[
-  // Private.coffee betreibt den früheren Kumi-Dienst weiter; dessen alter Host
-  // wird nicht mehr als eigener Fallback abgefragt.
-  'https://overpass.private.coffee/api/interpreter',
-  'https://overpass-api.de/api/interpreter'
- ];
- async function request(query,label){
-  const errors=[];
-  // Safari-schonende GET-Anfragen ohne CORS-Preflight; kurze Einzel-Timeouts.
-  for(const endpoint of endpoints){
-   if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
-   const endpointHost=endpoint.match(/^https:\/\/([^/]+)/)?.[1]||'Overpass';
-   geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost} (GET) …`;
-   const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort(),12000);
-   const abortAttempt=()=>attempt.abort();
-   signal.addEventListener('abort',abortAttempt,{once:true});
-   try{
-    const response=await fetch(`${endpoint}?data=${encodeURIComponent(query)}`,{method:'GET',signal:attempt.signal,cache:'no-store'});
-    const responseText=await response.text();
-    if(!response.ok){
-     const detail=responseText.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,100);
-     errors.push(`${endpointHost}: HTTP ${response.status}${detail?' – '+detail:''}`);
-     continue;
-    }
-    let data;
-    try{data=JSON.parse(responseText);}catch{errors.push(`${endpointHost}: ungültige JSON-Antwort`);continue;}
-    if(!Array.isArray(data.elements)){errors.push(`${endpointHost}: Antwort ohne OSM-Elemente`);continue;}
-    if(data.remark){errors.push(`${endpointHost}: ${String(data.remark).slice(0,120)}`);continue;}
-    return data;
-   }catch(error){
-    if(signal.aborted)throw error;
-    errors.push(`${endpointHost}: ${error?.name==='AbortError'?'Zeitüberschreitung nach 12 s':String(error?.message||error).slice(0,100)}`);
-   }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
-  }
-  throw new Error(`${label}: Keine Overpass-Verbindung. ${errors.join(' | ').slice(0,360)}`);
+ const cacheKey='bbbike-v1:'+zoneKey;
+ const cached=await cacheGet(cacheKey);
+ if(cached?.elements?.length)return {data:cached,cached:true,partial:false,failedTiles:[]};
+ const url=new URL('data/miami-osm.json.gz',window.location.href);
+ geoStatus.textContent='Miami: Lade vorbereitete OpenStreetMap-Stadtdaten …';
+ if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
+ const response=await fetch(url.href,{signal,cache:'no-store'});
+ if(!response.ok)throw new Error('Miami-Geodaten konnten nicht geladen werden (HTTP '+response.status+').');
+ let payload;
+ if(typeof DecompressionStream==='function'){
+  const stream=response.body.pipeThrough(new DecompressionStream('gzip'));
+  payload=await new Response(stream).json();
+ }else{
+  throw new Error('Dieser Browser unterstützt die lokale Geodaten-Dekomprimierung nicht.');
  }
- // Stadtgebiet in vier kleinere Abfragen teilen, damit Overpass nicht
- // an einer einzigen grossen Gebäudeantwort scheitert.
- const [south,west,north,east]=zone.bbox.split(',').map(Number);
- const midLat=(south+north)/2,midLon=(west+east)/2;
- const tiles=[[south,west,midLat,midLon],[south,midLon,midLat,east],[midLat,west,north,midLon],[midLat,midLon,north,east]];
- const buildingMap=new Map(),failedTiles=[];
- // Jede Kachel ist unabhängig: ein einzelner Overpass-/CORS-Ausfall darf
- // die bereits geladenen Stadtteile nicht verwerfen.
- for(let index=0;index<tiles.length;index++){
-  if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
-  const tileCacheKey=`v7:${zoneKey}:buildings:${index}`;
-  let tileData=await cacheGet(tileCacheKey);
-  if(!tileData?.elements?.length){
-   const tileBox=tiles[index].join(',');
-   const query=`[out:json][timeout:45];(way["building"](${tileBox});relation["building"](${tileBox}););out body geom;`;
-   try{
-    tileData=await request(query,`Grundgebäude Teil ${index+1}/4`);
-    await cachePut(tileCacheKey,tileData);
-   }catch(error){
-    if(signal.aborted)throw error;
-    failedTiles.push(`Teil ${index+1}: ${error.message}`);
-    geoStatus.textContent=`${zone.label}: Teil ${index+1}/4 nicht erreichbar – lade übrige Stadtteile weiter …`;
-    continue;
-   }
-  }else{
-   geoStatus.textContent=`${zone.label}: Grundgebäude Teil ${index+1}/4 aus Cache …`;
-  }
-  for(const element of tileData.elements||[])if(element.tags?.building)buildingMap.set(`${element.type}:${element.id}`,element);
- }
- const buildings=[...buildingMap.values()];
- if(!buildings.length)throw new Error(`Keine Gebäude erhalten. ${failedTiles.map(x=>x.replace(/Teil \\d+: /,'')).join(' || ').slice(0,520)||'Alle vier Stadtteil-Abfragen lieferten keine Daten.'}`);
- geoStatus.textContent=`${zone.label}: ${buildings.length.toLocaleString('de-CH')} Grundgebäude geladen · Straßen werden nachgeladen …`;
- let roads=[];
- try{const roadQuery=`[out:json][timeout:20];way["highway"](${zone.bbox});out body geom;`;const roadData=await request(roadQuery,'Straßennetz');roads=roadData.elements||[];}
- catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Straßennetz nicht verfügbar – Gebäude werden weiter geladen`;}
- geoStatus.textContent=`${zone.label}: ${buildings.length.toLocaleString('de-CH')} Gebäude · ${roads.length.toLocaleString('de-CH')} Straßen · Gebäudeteile werden nachgeladen …`;
- let coastlines=[];
- try{
-  const coastlineQuery=`[out:json][timeout:20];way["natural"="coastline"](${zone.bbox});out body geom;`;
-  const coastlineData=await request(coastlineQuery,'Küstenlinien');coastlines=coastlineData.elements||[];
- }catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Küstenlinien nicht verfügbar – Gebäude bleiben erhalten`;}
- let waterAreas=[];
- try{const waterQuery=`[out:json][timeout:25];(way["natural"~"^(water|bay)$"](${zone.bbox});relation["natural"~"^(water|bay)$"](${zone.bbox});way["waterway"="riverbank"](${zone.bbox});relation["waterway"="riverbank"](${zone.bbox});way["water"="bay"](${zone.bbox});relation["water"="bay"](${zone.bbox}););out body geom;`;const waterData=await request(waterQuery,'Wasserflächen');waterAreas=waterData.elements||[];}
- catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Wasserflächen nicht verfügbar – übrige Geodaten bleiben erhalten`;}
- const partQuery=`[out:json][timeout:20];(way["building:part"](${zone.bbox});relation["building:part"](${zone.bbox}););out body geom;`;
- let parts=[];
- try{const partData=await request(partQuery,'Gebäudeteile');parts=partData.elements||[];}
- catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Gebäudeteile nicht verfügbar – Grundgebäude bleiben erhalten`;}
- let green=[];
- try{const greenQuery=`[out:json][timeout:20];(node[\"natural\"=\"tree\"](${zone.bbox});way[\"leisure\"~\"^(park|garden)$\"](${zone.bbox});way[\"landuse\"~\"^(grass|forest|meadow)$\"](${zone.bbox}););out body geom;`;const greenData=await request(greenQuery,'Bäume und Grünflächen');green=greenData.elements||[];}
- catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Vegetationsdaten nicht verfügbar – Gebäude bleiben erhalten`;}
- const data={elements:[...buildings,...roads,...parts,...green,...coastlines,...waterAreas]};
+ if(!payload||!Array.isArray(payload.elements)||!payload.elements.length)throw new Error('Der vorbereitete Miami-Datensatz ist leer oder ungültig.');
+ const data={elements:payload.elements,source:payload.source||'BBBike / OpenStreetMap'};
  await cachePut(cacheKey,data);
- return {data,cached:false,partsAvailable:parts.length>0,partial:failedTiles.length>0,failedTiles};
+ return {data,cached:false,partial:false,failedTiles:[]};
 }
 function clearGroup(group){while(group.children.length){const obj=group.children[group.children.length-1];group.remove(obj);obj.traverse?.(child=>{child.geometry?.dispose?.();if(Array.isArray(child.material))child.material.forEach(m=>m.dispose?.());else child.material?.dispose?.();});}}
 async function loadOpenStreetMap(){
