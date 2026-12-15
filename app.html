@@ -465,6 +465,9 @@ async function loadOpenStreetMap(){
   const total=data.elements.length;let processed=0;
   for(const el of data.elements){
    if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');processed++;
+   // Mobile Safari muss zwischen Geometrie-Batches rendern und Eingaben verarbeiten können.
+   // Ohne Yield blockiert der synchrone 67k-Element-Import den Main-Thread und wirkt wie ein Seitenstillstand.
+   if(processed%250===0){geoStatus.textContent=`${zone.label}: Stadtgeometrie ${Math.round(processed/total*100)}% · ${processed.toLocaleString('de-CH')} / ${total.toLocaleString('de-CH')} Objekte verarbeitet …`;await new Promise(resolve=>setTimeout(resolve,0));}
    if(el.type==='node'&&el.tags?.natural==='tree'&&Number.isFinite(el.lat)&&Number.isFinite(el.lon)){
     const p=projectGeo(el.lat,el.lon),heightRaw=parseOsmMeters(el.tags.height),treeHeight=Number.isFinite(heightRaw)&&heightRaw>=2&&heightRaw<=35?heightRaw*geoScale:7*geoScale;
     treeDummy.position.set(p.x,1.2*geoScale+treeHeight*.5,p.z);treeDummy.rotation.set(0,0,0);treeDummy.scale.set(1,treeHeight/(5.5*geoScale),1);treeDummy.updateMatrix();treeTrunkMatrices.push(treeDummy.matrix.clone());
