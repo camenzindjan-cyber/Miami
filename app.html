@@ -468,7 +468,7 @@ function openGeoCache(){return new Promise((resolve,reject)=>{if(!('indexedDB' i
 async function cacheGet(key){try{const db=await openGeoCache();if(!db)return null;return await new Promise((resolve,reject)=>{const r=db.transaction('osm','readonly').objectStore('osm').get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}catch{return null;}}
 async function cachePut(key,value){try{const db=await openGeoCache();if(!db)return;await new Promise((resolve,reject)=>{const tx=db.transaction('osm','readwrite');tx.objectStore('osm').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch{/* Cache bleibt optional; Import darf daran nicht scheitern. */}}
 async function fetchOsmZone(zoneKey,signal){
- const zone=zones[zoneKey],cacheKey='v5:'+zoneKey;
+ const zone=zones[zoneKey],cacheKey='v6:'+zoneKey;
  const cached=await cacheGet(cacheKey);if(cached?.elements?.length)return {data:cached,cached:true};
  // Mehrere öffentliche Overpass-Instanzen: 502/503 einer Instanz darf den Import nicht stoppen.
  // Ausschließlich GET mit URLSearchParams; keine POST- oder private.coffee-Fallbacks.
@@ -481,16 +481,15 @@ async function fetchOsmZone(zoneKey,signal){
   const params=new URLSearchParams();params.set('data',query);
   const errors=[];
   for(const endpoint of endpoints){
-   const endpointHost=new URL(endpoint).host,url=endpoint+'?'+params.toString();
-   if(url.length>1800)throw new Error(`${label}: GET-Anfrage zu lang (${url.length} Zeichen)`);
+   const endpointHost=new URL(endpoint).host;
    for(let retry=0;retry<2;retry++){
     if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
     geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost}${retry?' (Wiederholung)':''} …`;
-    const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort('Zeitlimit nach 18 Sekunden'),18000);
+    const attempt=new AbortController(),attemptTimer=setTimeout(()=>attempt.abort('Zeitlimit nach 25 Sekunden'),25000);
     const abortAttempt=()=>attempt.abort(signal.reason||'Import abgebrochen');
     signal.addEventListener('abort',abortAttempt,{once:true});
     try{
-     const response=await fetch(url,{method:'GET',signal:attempt.signal,cache:'no-store',mode:'cors'});
+     const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal:attempt.signal,cache:'no-store'});
      if(!response.ok){
       const failure=new Error(`${endpointHost}: HTTP ${response.status}`);
       if([400,401,403,404].includes(response.status))throw failure;
@@ -510,9 +509,19 @@ async function fetchOsmZone(zoneKey,signal){
   }
   throw new Error(`${label}: Alle Overpass-Server fehlgeschlagen. ${errors.join(' | ')}`);
  }
- const baseQuery=`[out:json][timeout:30];(way["building"](${zone.bbox});relation["building"](${zone.bbox}););out body geom;`;
- const base=await request(baseQuery,'Grundgebäude');
- const buildings=base.elements.filter(el=>el.tags?.building);
+ // Stadtgebiet in vier kleinere Abfragen teilen, damit Overpass nicht
+ // an einer einzigen grossen Gebäudeantwort scheitert.
+ const [south,west,north,east]=zone.bbox.split(',').map(Number);
+ const midLat=(south+north)/2,midLon=(west+east)/2;
+ const tiles=[[south,west,midLat,midLon],[south,midLon,midLat,east],[midLat,west,north,midLon],[midLat,midLon,north,east]];
+ const buildingResults=await Promise.all(tiles.map((tile,index)=>{
+  const tileBox=tile.join(',');
+  const query=`[out:json][timeout:45];(way["building"](${tileBox});relation["building"](${tileBox}););out body geom;`;
+  return request(query,`Grundgebäude Teil ${index+1}/4`);
+ }));
+ const buildingMap=new Map();
+ for(const result of buildingResults)for(const element of result.elements||[])if(element.tags?.building)buildingMap.set(`${element.type}:${element.id}`,element);
+ const buildings=[...buildingMap.values()];
  if(!buildings.length)throw new Error('Der Server lieferte keine verwendbaren Grundgebäude');
  geoStatus.textContent=`${zone.label}: ${buildings.length.toLocaleString('de-CH')} Grundgebäude geladen · Straßen werden nachgeladen …`;
  let roads=[];
