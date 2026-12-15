@@ -135,105 +135,16 @@ scene.add(new THREE.HemisphereLight(0xd8f1ff,0x68705d,2.0));
 const sun=new THREE.DirectionalLight(0xffe3bd,3.0); sun.position.set(-90,150,80); sun.castShadow=true; sun.shadow.mapSize.set(isMobile?1024:2048,isMobile?1024:2048); sun.shadow.camera.left=-180; sun.shadow.camera.right=180; sun.shadow.camera.top=180; sun.shadow.camera.bottom=-180; scene.add(sun);
 
 const mat=(color,roughness=.8,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
-const waterMat=new THREE.MeshStandardMaterial({color:0x168b9a,roughness:.24,metalness:.18,transparent:true,opacity:.94});
-const waterSegments=isMobile?48:100;
-const waterGeo=new THREE.PlaneGeometry(700,700,waterSegments,waterSegments); waterGeo.rotateX(-Math.PI/2);
-const water=new THREE.Mesh(waterGeo,waterMat); water.position.set(95,-.7,-35); water.receiveShadow=true; scene.add(water);
-const waterPositions=waterGeo.attributes.position;
-const originalWater=waterPositions.array.slice();
-
-// Keine künstlichen rechteckigen Land-/Inselflächen: Landgeometrie muss aus
-// geografischen OSM-Küsten- und Flächendaten entstehen.
+// Keine globale Wasserplatte und keine synthetische Stadt als Offline-Fallback.
+// Wasser, Gebäude, Straßen und Vegetation werden ausschließlich aus OSM-Geometrien aufgebaut.
 const roadMat=mat(0x343d43), sidewalkMat=mat(0xaaa69a), lineMat=mat(0xe9e0c8);
-
 const city=new THREE.Group(); scene.add(city);
-const buildingMats=[0xd8c8b4,0xb7c7ca,0xe6dfd0,0x9eafb5,0xd9bca0,0x829ba7,0xe8d3b4].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.52,metalness:.12}));
-const glassMat=new THREE.MeshStandardMaterial({color:0x397184,roughness:.2,metalness:.55});
-const roofMat=mat(0x6c7778,.7);
-function makeBuilding(x,z,w,d,h,style=0){
- const g=new THREE.Group(); const body=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),buildingMats[style%buildingMats.length]); body.position.y=h/2; body.castShadow=true; body.receiveShadow=true; g.add(body);
- // Repeated window bands on visible faces; restrained procedural facade detail.
- const rows=Math.max(2,Math.floor(h/3.2)), cols=Math.max(2,Math.floor(w/2.4));
- const winGeo=new THREE.BoxGeometry(Math.min(.85,w/(cols+1)*.55),.95,.08);
- const winMat=glassMat;
- for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
-   const y=1.5+r*(h-2.2)/rows, xx=-w/2+(c+1)*w/(cols+1);
-   const win=new THREE.Mesh(winGeo,winMat); win.position.set(xx,y,d/2+.045); g.add(win);
-   const win2=new THREE.Mesh(new THREE.BoxGeometry(.08,.95,Math.min(.85,d/(cols+1)*.55)),winMat); win2.position.set(w/2+.045,y,-d/2+(c+1)*d/(cols+1)); g.add(win2);
- }
- const roof=new THREE.Mesh(new THREE.BoxGeometry(w+.25,.45,d+.25),roofMat); roof.position.y=h+.22; roof.castShadow=true; g.add(roof);
- // rooftop mechanical volume
- if(h>22){const mech=new THREE.Mesh(new THREE.BoxGeometry(w*.35,1.8,d*.35),mat(0x7d8582));mech.position.set(0,h+1.25,0);g.add(mech);}
- g.position.set(x,0,z); city.add(g);
-}
-let seed=98123; function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
-// Downtown grid with a varied skyline, plus lower-rise Miami Beach blocks.
-for(let z=-100;z<=75;z+=13){
- for(let x=-130;x<=72;x+=14){
-  if(Math.abs(x)<8&&Math.abs(z)<20) continue;
-  const nearCore=Math.abs(x+25)<62&&Math.abs(z+8)<58;
-  const beach=x>40;
-  const h=beach? (8+rand()*15) : nearCore?(18+Math.pow(rand(),1.8)*100):(9+rand()*28);
-  makeBuilding(x+(rand()-.5)*2,z+(rand()-.5)*2,beach?6+rand()*3:7+rand()*4,beach?7+rand()*3:7+rand()*4,h,Math.floor(rand()*buildingMats.length));
- }
-}
-// Signature tall towers around the central downtown/Brickell cluster.
-for(const b of [[-28,-15,13,12,118],[-4,-35,12,13,96],[18,-8,14,12,84],[-54,18,12,12,76],[8,30,11,12,68],[-78,-35,10,11,62]]) makeBuilding(...b,2);
-
-// Road network: orthogonal avenues and cross streets, lane markings.
 const roads=new THREE.Group(); scene.add(roads);
-function road(x,z,w,d){
- const m=new THREE.Mesh(new THREE.BoxGeometry(w,.12,d),roadMat);m.position.set(x,.08,z);m.receiveShadow=true;roads.add(m);
- if(w>d){for(let xx=x-w/2+4;xx<x+w/2-2;xx+=7){const l=new THREE.Mesh(new THREE.BoxGeometry(2.8,.025,.16),lineMat);l.position.set(xx,.15,z);roads.add(l);}}
- else{for(let zz=z-d/2+4;zz<z+d/2-2;zz+=7){const l=new THREE.Mesh(new THREE.BoxGeometry(.16,.025,2.8),lineMat);l.position.set(x,.15,zz);roads.add(l);}}
-}
-for(let z=-110;z<=85;z+=26) road(-25,z,250,7);
-for(let x=-145;x<=95;x+=28) road(x,-12,7,210);
-// coastal boulevard
-road(102,-12,6,190);
-
-// Palm trees with curved-ish fronds.
-const palms=new THREE.Group();scene.add(palms);
-const trunkMat=mat(0x806044),leafMat=mat(0x287b55);
-function palm(x,z,s=1){
- const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.22*s,.38*s,6*s,7),trunkMat);trunk.position.set(x,3*s,z);trunk.castShadow=true;palms.add(trunk);
- for(let i=0;i<7;i++){const a=i*Math.PI*2/7;const fr=new THREE.Mesh(new THREE.ConeGeometry(.42*s,4.2*s,5),leafMat);fr.position.set(x+Math.cos(a)*1.55*s,6.2*s,z+Math.sin(a)*1.55*s);fr.rotation.z=-Math.PI/2+Math.sin(a)*.35;fr.rotation.y=-a;palms.add(fr);}
-}
-for(let z=-95;z<85;z+=13){palm(95,z,.8);if(z%2===0)palm(112,z+4,.65);}
-for(let x=-105;x<75;x+=26){palm(x,91,.75);}
-
-// Vehicles follow closed rectangular road loops.
-const vehicles=new THREE.Group();scene.add(vehicles);const carData=[];
-const carColors=[0xe76f51,0xf4f1de,0x277da1,0x343a40,0xf2cc8f,0x70a288,0xb56576];
-function createCar(color){
- const g=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(3.2,1.05,1.55),mat(color,.38,.18));body.position.y=.85;body.castShadow=true;g.add(body);
- const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.65,.75,1.3),mat(0x9bb7c1,.22,.35));cabin.position.set(-.15,1.55,0);g.add(cabin);
- for(const x of [-1,1])for(const z of [-.83,.83]){const wh=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.2,12),mat(0x17191b));wh.rotation.x=Math.PI/2;wh.position.set(x,.48,z);g.add(wh);}
- vehicles.add(g);return g;
-}
-for(let i=0;i<24;i++){const car=createCar(carColors[i%carColors.length]);carData.push({mesh:car,t:(i/24),lane:(i%2?1:-1),speed:.018+rand()*.012,loop:i%3});}
-function roadPoint(t,loop,lane){
- const x0=loop===0?-116:loop===1?-55:12, x1=loop===0?64:loop===1?75:84;
- const z0=loop===0?-83:loop===1?-44:-5, z1=loop===0?66:loop===1?55:72;
- const inset=lane*2.2, width=x1-x0,height=z1-z0, per=2*(width+height),p=(t%1)*per;
- if(p<width)return [x0+p,.2,z0+inset,0];
- if(p<width+height)return [x1+inset,.2,z0+(p-width),Math.PI/2];
- if(p<2*width+height)return [x1-(p-width-height),.2,z1+inset,Math.PI];
- return [x0-inset,.2,z1-(p-2*width-height),-Math.PI/2];
-}
-
-// Simple pedestrian figures on sidewalks and promenade.
-const pedestrians=new THREE.Group();scene.add(pedestrians);const people=[];
-for(let i=0;i<38;i++){
- const g=new THREE.Group(),shirt=mat([0x315c72,0xe0a458,0xb65c55,0xe7e1d3,0x4c8068][i%5]);
- const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.24,.65,3,6),shirt);torso.position.y=1.05;g.add(torso);
- const head=new THREE.Mesh(new THREE.SphereGeometry(.19,8,8),mat(0xc68e68));head.position.y=1.62;g.add(head);
- pedestrians.add(g);people.push({mesh:g,t:i/38,phase:rand()*6.28,side:i%2?1:-1});
-}
-function updatePeople(time){
- for(const p of people){const t=(p.t+time*.006)%1;const z=-90+t*175;const x=(p.side>0?91:82)+Math.sin(t*18)*2;p.mesh.position.set(x,0,z);p.mesh.rotation.y=Math.sin(time*2+p.phase)*.25;
- p.mesh.children[0].position.y=1.05+Math.abs(Math.sin(time*7+p.phase))*.05;}
-}
+const palms=new THREE.Group(); scene.add(palms);
+const vehicles=new THREE.Group(); scene.add(vehicles);
+const pedestrians=new THREE.Group(); scene.add(pedestrians);
+const carData=[],people=[];
+let seed=98123; function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
 
 // OpenStreetMap: echte Gebäudegrundrisse und Straßen für Downtown Miami.
 const osmBuildings=new THREE.Group(); scene.add(osmBuildings);
@@ -815,13 +726,10 @@ city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=fals
  document.querySelector('#status').textContent='3D-Szene bereit · warte auf reale OSM-Geodaten';
 
 const clock=new THREE.Clock();let elapsed=0,frameCounter=0,fpsStamp=performance.now(),fpsValue=0;
-const waterUpdateInterval=isMobile?1/24:1/30;let waterUpdateAccumulator=0;
 const diag=document.querySelector('#diag');
 function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);elapsed+=dt;controls.update();
  frameCounter++; const now=performance.now(); if(now-fpsStamp>1200){fpsValue=Math.round(frameCounter*1000/(now-fpsStamp));frameCounter=0;fpsStamp=now;diag.textContent=`Diagnose: WebGL aktiv · ${fpsValue} FPS · Drawcalls ${renderer.info.render.calls} · Geometrien ${renderer.info.memory.geometries} · Maßstab ${geoScale} u/m`;}
- waterUpdateAccumulator+=dt;if(waterUpdateAccumulator>=waterUpdateInterval){waterUpdateAccumulator%=waterUpdateInterval;const pos=waterGeo.attributes.position;for(let i=0;i<pos.count;i++){const x=originalWater[i*3],z=originalWater[i*3+2];pos.array[i*3+1]=Math.sin(x*.055+elapsed*1.3)*.28+Math.cos(z*.07+elapsed)*.18;}pos.needsUpdate=true;waterGeo.computeVertexNormals();}
- if(trafficOn){for(const c of carData){c.t=(c.t+c.speed*dt*2.3)%1;const p=roadPoint(c.t,c.loop,c.lane);c.mesh.position.set(p[0],p[1],p[2]);c.mesh.rotation.y=p[3];}}
- if(peopleOn)updatePeople(elapsed);
+ // Verkehrs- und Fußgängeranimationen bleiben deaktiviert, bis reale Routen-/Gehweggeometrien vorhanden sind.
  renderer.render(scene,camera);
 }
 animate();
