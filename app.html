@@ -468,10 +468,9 @@ function openGeoCache(){return new Promise((resolve,reject)=>{if(!('indexedDB' i
 async function cacheGet(key){try{const db=await openGeoCache();if(!db)return null;return await new Promise((resolve,reject)=>{const r=db.transaction('osm','readonly').objectStore('osm').get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}catch{return null;}}
 async function cachePut(key,value){try{const db=await openGeoCache();if(!db)return;await new Promise((resolve,reject)=>{const tx=db.transaction('osm','readwrite');tx.objectStore('osm').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch{/* Cache bleibt optional; Import darf daran nicht scheitern. */}}
 async function fetchOsmZone(zoneKey,signal){
- const zone=zones[zoneKey],cacheKey='v6:'+zoneKey;
+ const zone=zones[zoneKey],cacheKey='v7:'+zoneKey;
  const cached=await cacheGet(cacheKey);if(cached?.elements?.length)return {data:cached,cached:true};
- // Mehrere öffentliche Overpass-Instanzen: 502/503 einer Instanz darf den Import nicht stoppen.
- // Ausschließlich GET mit URLSearchParams; keine POST- oder private.coffee-Fallbacks.
+ // Öffentliche Overpass-Instanzen mit begrenzten Wiederholungen. Form-POST vermeidet lange URL-Parameter.
  const endpoints=[
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
@@ -514,13 +513,23 @@ async function fetchOsmZone(zoneKey,signal){
  const [south,west,north,east]=zone.bbox.split(',').map(Number);
  const midLat=(south+north)/2,midLon=(west+east)/2;
  const tiles=[[south,west,midLat,midLon],[south,midLon,midLat,east],[midLat,west,north,midLon],[midLat,midLon,north,east]];
- const buildingResults=await Promise.all(tiles.map((tile,index)=>{
-  const tileBox=tile.join(',');
-  const query=`[out:json][timeout:45];(way["building"](${tileBox});relation["building"](${tileBox}););out body geom;`;
-  return request(query,`Grundgebäude Teil ${index+1}/4`);
- }));
  const buildingMap=new Map();
- for(const result of buildingResults)for(const element of result.elements||[])if(element.tags?.building)buildingMap.set(`${element.type}:${element.id}`,element);
+ // Nacheinander statt parallel abfragen: schont die öffentlichen Server und
+ // verhindert vier gleichzeitige grosse Antworten auf mobilen Verbindungen.
+ for(let index=0;index<tiles.length;index++){
+  if(signal.aborted)throw new DOMException('Import abgebrochen','AbortError');
+  const tileCacheKey=`v7:${zoneKey}:buildings:${index}`;
+  let tileData=await cacheGet(tileCacheKey);
+  if(!tileData?.elements?.length){
+   const tileBox=tiles[index].join(',');
+   const query=`[out:json][timeout:45];(way["building"](${tileBox});relation["building"](${tileBox}););out body geom;`;
+   tileData=await request(query,`Grundgebäude Teil ${index+1}/4`);
+   await cachePut(tileCacheKey,tileData);
+  }else{
+   geoStatus.textContent=`${zone.label}: Grundgebäude Teil ${index+1}/4 aus Cache …`;
+  }
+  for(const element of tileData.elements||[])if(element.tags?.building)buildingMap.set(`${element.type}:${element.id}`,element);
+ }
  const buildings=[...buildingMap.values()];
  if(!buildings.length)throw new Error('Der Server lieferte keine verwendbaren Grundgebäude');
  geoStatus.textContent=`${zone.label}: ${buildings.length.toLocaleString('de-CH')} Grundgebäude geladen · Straßen werden nachgeladen …`;
