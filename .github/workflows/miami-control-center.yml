@@ -144,6 +144,11 @@ jobs:
         run: npm install --no-save playwright
       - name: Browser installieren
         run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Firefox-Grafikstack für WebGL vorbereiten
+        if: matrix.browser == 'firefox'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 mesa-utils
       - name: Lokalen Webserver starten
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 > /tmp/miami-http.log 2>&1 &
@@ -161,12 +166,16 @@ jobs:
           VIEWPORT_HEIGHT: ${{ matrix.viewport.height }}
           MOZ_WEBRENDER: '1'
         run: |
-          node --input-type=module <<'NODE'
+          if [ "${BROWSER}" = "firefox" ]; then
+            xvfb-run -a node --input-type=module <<'NODE'
+          else
+            node --input-type=module <<'NODE'
+          fi
           import { chromium, firefox, webkit } from 'playwright';
           import { writeFileSync } from 'node:fs';
           const browserType = { chromium, firefox, webkit }[process.env.BROWSER];
           const browser = await browserType.launch({
-            headless: true,
+            headless: process.env.BROWSER !== 'firefox',
             ...(process.env.BROWSER === 'chromium' ? { args: ['--use-gl=angle', '--use-angle=swiftshader'] } : {}),
             ...(process.env.BROWSER === 'firefox' ? {
               firefoxUserPrefs: {
