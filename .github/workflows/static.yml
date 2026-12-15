@@ -1,0 +1,58 @@
+name: Deploy Miami 3D - production and test preview
+
+on:
+  push:
+    branches:
+      - main
+      - test/mobile-browser
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout production branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: production
+          persist-credentials: false
+
+      - name: Checkout test branch
+        uses: actions/checkout@v4
+        with:
+          ref: test/mobile-browser
+          path: test-preview
+          persist-credentials: false
+
+      - name: Assemble isolated production and test paths
+        run: |
+          mkdir -p site/preview
+          cp -a production/. site/
+          cp -a test-preview/. site/preview/
+          rm -rf site/.git site/preview/.git
+          rm -rf site/.github site/preview/.github
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload combined Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
