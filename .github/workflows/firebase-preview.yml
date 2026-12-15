@@ -1,0 +1,31 @@
+name: Miami Test Preview
+
+on:
+  push:
+    branches:
+      - test/mobile-browser
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: miami-test-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    name: Deploy isolated test preview
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+
+      - name: Deploy Firebase Hosting preview channel
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MIAMI_TEST }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID_MIAMI_TEST }}
+          channelId: test-mobile-browser
+          expires: 30d
