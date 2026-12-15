@@ -416,13 +416,14 @@ async function loadOpenStreetMap(){
   const result=await fetchOsmZone(zoneKey,signal),data=result.data;
   if(!data.elements.length)throw new Error('Die Datenquelle lieferte keine Objekte.');
   const relationMemberWays=new Set();for(const el of data.elements)if(el.type==='relation'&&(el.tags?.building||el.tags?.['building:part']||(el.tags?.natural==='water'||el.tags?.natural==='bay')||el.tags?.waterway==='riverbank'||el.tags?.water==='bay'))for(const m of (el.members||[]))if(m.type==='way')relationMemberWays.add(m.ref);
-  const assignedBuildingParts=new Map(),buildingParents=data.elements.filter(el=>(el.type==='way'||el.type==='relation')&&el.tags?.building),parentFootprints=[];let buildingPartAssignedCount=0;
-  // Hauptgebäude-Grundrisse einmalig vorberechnen; Bounding-Boxen reduzieren Punkt-in-Polygon-Tests.
-  for(const parent of buildingParents){const result=makeOsmBuildingShapes(parent);for(const shape of result.shapes){const points=shape.getPoints(1).slice(0,-1);if(points.length<3)continue;const ring=points.map(p=>({x:p.x,z:-p.y})),xs=ring.map(p=>p.x),zs=ring.map(p=>p.z);parentFootprints.push({id:parent.id,ring,area:Math.abs(osmRingArea(ring)),minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)});}}
+  const assignedBuildingParts=new Map(),buildingParents=data.elements.filter(el=>(el.type==='way'||el.type==='relation')&&el.tags?.building),footprintCells=new Map();let buildingPartAssignedCount=0;
+  // Räumlicher Hash statt quadratischer Vollsuche: hält den Gebäude-Teil-Abgleich auch auf Mobilgeräten begrenzt.
+  const footprintCellSize=250*geoScale,cellCoord=value=>Math.floor(value/footprintCellSize),cellKey=(x,z)=>`${x}:${z}`;
+  for(const parent of buildingParents){const result=makeOsmBuildingShapes(parent);for(const shape of result.shapes){const points=shape.getPoints(1).slice(0,-1);if(points.length<3)continue;const ring=points.map(p=>({x:p.x,z:-p.y})),xs=ring.map(p=>p.x),zs=ring.map(p=>p.z);const footprint={id:parent.id,ring,area:Math.abs(osmRingArea(ring)),minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)};for(let cx=cellCoord(footprint.minX);cx<=cellCoord(footprint.maxX);cx++)for(let cz=cellCoord(footprint.minZ);cz<=cellCoord(footprint.maxZ);cz++){const key=cellKey(cx,cz);let bucket=footprintCells.get(key);if(!bucket){bucket=[];footprintCells.set(key,bucket);}bucket.push(footprint);}}}
   for(const part of data.elements){if(!part.tags?.['building:part'])continue;const partResult=makeOsmBuildingShapes(part);if(!partResult.shapes.length)continue;let best=null;
-   // Multipolygon-Teile können mehrere getrennte Aussenringe besitzen; jeder Ring wird geprüft.
+   // Multipolygon-Teile können mehrere getrennte Aussenringe besitzen; nur lokale Kandidaten werden geprüft.
    for(const shape of partResult.shapes){const pts=shape.getPoints(1).slice(0,-1);if(pts.length<3)continue;const partRing=pts.map(p=>({x:p.x,z:-p.y})),center=interiorPointInRing(partRing);if(!center)continue;
-    for(const footprint of parentFootprints){if(center.x<footprint.minX||center.x>footprint.maxX||center.z<footprint.minZ||center.z>footprint.maxZ)continue;if(pointInRing(center,footprint.ring)&&(!best||footprint.area<best.area))best=footprint;}
+    const candidates=footprintCells.get(cellKey(cellCoord(center.x),cellCoord(center.z)))||[];for(const footprint of candidates){if(center.x<footprint.minX||center.x>footprint.maxX||center.z<footprint.minZ||center.z>footprint.maxZ)continue;if(pointInRing(center,footprint.ring)&&(!best||footprint.area<best.area))best=footprint;}
    }
    if(best){if(!assignedBuildingParts.has(best.id))assignedBuildingParts.set(best.id,[]);assignedBuildingParts.get(best.id).push(part);buildingPartAssignedCount++;}
   }
