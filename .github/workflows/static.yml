@@ -53,6 +53,28 @@ jobs:
         with:
           path: site
 
+      - name: Wait until GitHub registers the Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          endpoint="https://api.github.com/repos/${GH_REPOSITORY}/actions/runs/${GH_RUN_ID}/artifacts"
+          for attempt in $(seq 1 15); do
+            count=$(curl --fail --silent --show-error \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "${endpoint}" | jq -r '[.artifacts[]? | select(.name == "github-pages" and .expired == false)] | length')
+            echo "GitHub-Pages-Artefakt: ${count} sichtbar (Versuch ${attempt}/15)"
+            if [ "${count}" -ge 1 ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::GitHub hat das hochgeladene Pages-Artefakt nach 30 Sekunden nicht registriert."
+          exit 1
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
