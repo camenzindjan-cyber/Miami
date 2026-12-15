@@ -166,11 +166,11 @@ jobs:
           VIEWPORT_HEIGHT: ${{ matrix.viewport.height }}
           MOZ_WEBRENDER: '1'
         run: |
+          RUNNER=()
           if [ "${BROWSER}" = "firefox" ]; then
-            xvfb-run -a node --input-type=module <<'NODE'
-          else
-            node --input-type=module <<'NODE'
+            RUNNER=(xvfb-run -a)
           fi
+          "${RUNNER[@]}" node --input-type=module <<'NODE'
           import { chromium, firefox, webkit } from 'playwright';
           import { writeFileSync } from 'node:fs';
           const browserType = { chromium, firefox, webkit }[process.env.BROWSER];
