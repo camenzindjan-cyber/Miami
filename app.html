@@ -240,6 +240,7 @@ function updatePeople(time){
 // OpenStreetMap: echte Gebäudegrundrisse und Straßen für Downtown Miami.
 const osmBuildings=new THREE.Group(); scene.add(osmBuildings);
 const osmRoads=new THREE.Group(); scene.add(osmRoads);
+const osmWater=new THREE.Group(); scene.add(osmWater);
 const osmVegetation=new THREE.Group(); scene.add(osmVegetation);
 let osmLoaded=false, osmLoading=false;
 const geoStatus=document.querySelector('#geoStatus');
@@ -510,6 +511,9 @@ async function fetchOsmZone(zoneKey,signal){
   const coastlineQuery=`[out:json][timeout:20];way["natural"="coastline"](${zone.bbox});out body geom;`;
   const coastlineData=await request(coastlineQuery,'Küstenlinien');coastlines=coastlineData.elements||[];
  }catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Küstenlinien nicht verfügbar – Gebäude bleiben erhalten`;}
+ let waterAreas=[];
+ try{const waterQuery=`[out:json][timeout:25];(way["natural"="water"](${zone.bbox});relation["natural"="water"](${zone.bbox});way["waterway"="riverbank"](${zone.bbox});relation["waterway"="riverbank"](${zone.bbox});way["water"="bay"](${zone.bbox});relation["water"="bay"](${zone.bbox}););out body geom;`;const waterData=await request(waterQuery,'Wasserflächen');waterAreas=waterData.elements||[];}
+ catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Wasserflächen nicht verfügbar – übrige Geodaten bleiben erhalten`;}
  const partQuery=`[out:json][timeout:20];(way["building:part"](${zone.bbox});relation["building:part"](${zone.bbox}););out body geom;`;
  let parts=[];
  try{const partData=await request(partQuery,'Gebäudeteile');parts=partData.elements||[];}
@@ -517,7 +521,7 @@ async function fetchOsmZone(zoneKey,signal){
  let green=[];
  try{const greenQuery=`[out:json][timeout:20];(node[\"natural\"=\"tree\"](${zone.bbox});way[\"leisure\"~\"^(park|garden)$\"](${zone.bbox});way[\"landuse\"~\"^(grass|forest|meadow)$\"](${zone.bbox}););out body geom;`;const greenData=await request(greenQuery,'Bäume und Grünflächen');green=greenData.elements||[];}
  catch(error){if(signal.aborted)throw error;geoStatus.textContent=`${zone.label}: Vegetationsdaten nicht verfügbar – Gebäude bleiben erhalten`;}
- const data={elements:[...buildings,...roads,...parts,...green,...coastlines]};
+ const data={elements:[...buildings,...roads,...parts,...green,...coastlines,...waterAreas]};
  await cachePut(cacheKey,data);
  return {data,cached:false,partsAvailable:parts.length>0};
 }
@@ -530,7 +534,7 @@ async function loadOpenStreetMap(){
  try{
   const result=await fetchOsmZone(zoneKey,signal),data=result.data;
   if(!data.elements.length)throw new Error('Die Datenquelle lieferte keine Objekte.');
-  const relationMemberWays=new Set();for(const el of data.elements)if(el.type==='relation'&&(el.tags?.building||el.tags?.['building:part']))for(const m of (el.members||[]))if(m.type==='way')relationMemberWays.add(m.ref);
+  const relationMemberWays=new Set();for(const el of data.elements)if(el.type==='relation'&&(el.tags?.building||el.tags?.['building:part']||el.tags?.natural==='water'||el.tags?.waterway==='riverbank'||el.tags?.water==='bay'))for(const m of (el.members||[]))if(m.type==='way')relationMemberWays.add(m.ref);
   const buildingPartsByParent=new Map(),buildingParents=data.elements.filter(el=>(el.type==='way'||el.type==='relation')&&el.tags?.building),parentFootprints=[];
   // Hauptgebäude-Grundrisse einmalig vorberechnen; Bounding-Boxen reduzieren Punkt-in-Polygon-Tests.
   for(const parent of buildingParents){const result=makeOsmBuildingShapes(parent);for(const shape of result.shapes){const points=shape.getPoints(1).slice(0,-1);if(points.length<3)continue;const ring=points.map(p=>({x:p.x,z:-p.y})),xs=ring.map(p=>p.x),zs=ring.map(p=>p.z);parentFootprints.push({id:parent.id,ring,area:Math.abs(osmRingArea(ring)),minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)});}}
@@ -542,7 +546,7 @@ async function loadOpenStreetMap(){
    if(best){if(!buildingPartsByParent.has(best.id))buildingPartsByParent.set(best.id,[]);buildingPartsByParent.get(best.id).push(part);buildingPartAssignedCount++;}
   }
 
-  clearGroup(osmBuildings);clearGroup(osmRoads);clearGroup(osmVegetation);
+  clearGroup(osmBuildings);clearGroup(osmRoads);clearGroup(osmWater);clearGroup(osmVegetation);
   const treeTrunkMatrices=[],treeCrownMatrices=[];let treeCount=0,greenAreaCount=0;
   const treeDummy=new THREE.Object3D();
   const treeTrunkGeometry=new THREE.CylinderGeometry(.11*geoScale,.2*geoScale,5.5*geoScale,6);
@@ -554,7 +558,7 @@ async function loadOpenStreetMap(){
   const windowMat=new THREE.MeshStandardMaterial({color:0x315b70,roughness:.24,metalness:.32,emissive:0x07131b});
   const windowMatrices=[],windowColors=[],facadeBandMatrices=[],balconyMatrices=[],balconyRailMatrices=[],balconySideRailMatrices=[],windowDummy=new THREE.Object3D(),windowGeometry=new THREE.BoxGeometry(1,1,1),balconyGeometry=new THREE.BoxGeometry(1,1,1),balconyMaterial=new THREE.MeshStandardMaterial({color:0xb9b5a8,roughness:.82}),balconyRailMaterial=new THREE.MeshStandardMaterial({color:0x64747a,roughness:.48,metalness:.35});
   const roadMaterial=new THREE.LineBasicMaterial({color:0x303b43,transparent:true,opacity:.9});
-  let buildingCount=0,buildingPartCount=0,buildingPartHeightCount=0,buildingPartLevelCount=0,buildingPartMinHeightCount=0,buildingPartGeometryCount=0,buildingPartAssignedCount=0,buildingPartRenderedCount=0,buildingPartWindowCount=0,buildingPartTypes=new Map(),roadCount=0,coastlineCount=0,skipped=0,relationCount=0,windowCount=0;const sourceCoverage={explicitHeight:0,levelHeight:0,estimatedHeight:0,facadeMaterial:0,facadeColor:0,roofShape:0,roofMaterial:0};const geometryDiagnostics={invalid_coordinates:0,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0,missing_outer:0};
+  let buildingCount=0,buildingPartCount=0,buildingPartHeightCount=0,buildingPartLevelCount=0,buildingPartMinHeightCount=0,buildingPartGeometryCount=0,buildingPartAssignedCount=0,buildingPartRenderedCount=0,buildingPartWindowCount=0,buildingPartTypes=new Map(),roadCount=0,coastlineCount=0,waterAreaCount=0,skipped=0,relationCount=0,windowCount=0;const sourceCoverage={explicitHeight:0,levelHeight:0,estimatedHeight:0,facadeMaterial:0,facadeColor:0,roofShape:0,roofMaterial:0};const geometryDiagnostics={invalid_coordinates:0,open_ring:0,too_few_points:0,duplicate_points:0,zero_area:0,self_intersection:0,unjoined_segments:0,missing_outer:0};
   const roadDiagnostics={invalid_coordinates:0,too_few_points:0,duplicate_points:0,zero_length_segments:0};
    // Gemeinsame OSM-Knoten zunächst nur diagnostizieren; keine unsicheren Kreuzungsflächen erzeugen.
    const roadNodeUses=new Map(),junctionDiagnostics={sharedNodes:0,sameLevelCandidates:0,gradeSeparated:0,missingNodeIds:0};
@@ -586,6 +590,17 @@ async function loadOpenStreetMap(){
    }
    if(el.type==='way'&&(el.tags?.leisure==='park'||el.tags?.leisure==='garden'||['grass','forest','meadow'].includes(el.tags?.landuse))){
     const parkShape=makeOsmBuildingShapes(el);if(parkShape.shapes.length){for(const shape of parkShape.shapes){const pg=new THREE.ShapeGeometry(shape);pg.rotateX(-Math.PI/2);const park=new THREE.Mesh(pg,parkMaterial);park.position.y=.7*geoScale;park.receiveShadow=true;osmVegetation.add(park);greenAreaCount++;}}continue;
+   }
+   if((el.type==='way'||el.type==='relation')&&(el.tags?.natural==='water'||el.tags?.waterway==='riverbank'||el.tags?.water==='bay')){
+    if(el.type==='way'&&relationMemberWays.has(el.id))continue;
+    const waterResult=makeOsmBuildingShapes(el);
+    if(!waterResult.shapes.length){skipped++;continue;}
+    for(const shape of waterResult.shapes){
+     const geometry=new THREE.ShapeGeometry(shape);geometry.rotateX(-Math.PI/2);
+     const material=new THREE.MeshStandardMaterial({color:0x168b9a,roughness:.24,metalness:.12,transparent:true,opacity:.96,side:THREE.DoubleSide});
+     const surface=new THREE.Mesh(geometry,material);surface.position.y=-.19;surface.receiveShadow=true;osmWater.add(surface);waterAreaCount++;
+    }
+    continue;
    }
    if(el.type==='way'&&el.tags?.natural==='coastline'){
     const pts=(el.geometry||[]).filter(p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180);
@@ -731,7 +746,7 @@ async function loadOpenStreetMap(){
   if(!buildingCount)throw new Error('Keine verwendbaren Gebäude in diesem Stadtbereich gefunden.');
   city.visible=false;roads.visible=false;palms.visible=false;vehicles.visible=false;pedestrians.visible=false;osmBuildings.visible=true;osmRoads.visible=true;osmVegetation.visible=true;osmLoaded=true;focusZone(zoneKey);
   const roadIssues=Object.entries(roadDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine';
-  const pct=value=>buildingCount?Math.round(value/buildingCount*100):0;geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} OSM-Gebäude · ${relationCount} Multipolygone · ${buildingPartCount} Gebäudeteile · ${buildingPartGeometryCount} gültige Grundrisse · ${buildingPartAssignedCount} zugeordnet · ${buildingPartRenderedCount} gerendert · ${buildingPartWindowCount} Teil-Fenster · Teile-Höhen ${buildingPartHeightCount}, Etagen ${buildingPartLevelCount}, Sockelhöhen ${buildingPartMinHeightCount} · Typen ${Array.from(buildingPartTypes).slice(0,5).map(([type,count])=>type+': '+count).join(', ')||'keine'} · ${roadCount.toLocaleString('de-CH')} OSM-Straßen · ${coastlineCount} OSM-Küstenlinien · ${windowCount.toLocaleString('de-CH')} Fenster · ${treeCount.toLocaleString('de-CH')} OSM-Bäume · ${greenAreaCount} Grünflächen · Höhen: ${pct(sourceCoverage.explicitHeight)}% explizit, ${pct(sourceCoverage.levelHeight)}% aus Etagen, ${pct(sourceCoverage.estimatedHeight)}% geschätzt · Fassadenmaterial ${pct(sourceCoverage.facadeMaterial)}% · Fassadenfarbe ${pct(sourceCoverage.facadeColor)}% · Dachform ${pct(sourceCoverage.roofShape)}% · Dachmaterial ${pct(sourceCoverage.roofMaterial)}% · Mesh-Audit ${meshAudit.checked} geschlossene Gebäudekörper, ${meshAudit.failed} auffällig, offene Kanten ${meshAudit.openEdges}, non-manifold ${meshAudit.nonManifoldEdges}, inkonsistente Normalen-/Winding-Kanten ${meshAudit.inconsistentWindingEdges}, doppelte Dreiecke ${meshAudit.duplicateTriangles}, Nullflächen ${meshAudit.degenerateTriangles}, ungültige Dreiecksindizes ${meshAudit.invalidTriangleIndices} · Fassadenprüfung ${facadeAudit.checked}, ${facadeAudit.failed} auffällig, fehlende Seiten-Dreiecke ${facadeAudit.missingTriangles} · Dach-Wand-Prüfung ${roofConnectionAudit.checked}, ${roofConnectionAudit.failed} Anschlüsse auffällig · ${skipped} übersprungen · Gebäudefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'} · Straßenfehler: ${roadIssues} · OSM-Knoten: ${junctionDiagnostics.sharedNodes} gemeinsam, ${junctionDiagnostics.sameLevelCandidates} Kreuzungskandidaten, ${junctionDiagnostics.gradeSeparated} höhengetrennt, ${junctionDiagnostics.missingNodeIds} ohne Knotennummern${result.cached?' · Cache':''} · Quelle: © OpenStreetMap-Mitwirkende`;
+  const pct=value=>buildingCount?Math.round(value/buildingCount*100):0;geoStatus.textContent=`${zone.label}: ${buildingCount.toLocaleString('de-CH')} OSM-Gebäude · ${relationCount} Multipolygone · ${buildingPartCount} Gebäudeteile · ${buildingPartGeometryCount} gültige Grundrisse · ${buildingPartAssignedCount} zugeordnet · ${buildingPartRenderedCount} gerendert · ${buildingPartWindowCount} Teil-Fenster · Teile-Höhen ${buildingPartHeightCount}, Etagen ${buildingPartLevelCount}, Sockelhöhen ${buildingPartMinHeightCount} · Typen ${Array.from(buildingPartTypes).slice(0,5).map(([type,count])=>type+': '+count).join(', ')||'keine'} · ${roadCount.toLocaleString('de-CH')} OSM-Straßen · ${coastlineCount} OSM-Küstenlinien · ${waterAreaCount} Wasserflächen · ${windowCount.toLocaleString('de-CH')} Fenster · ${treeCount.toLocaleString('de-CH')} OSM-Bäume · ${greenAreaCount} Grünflächen · Höhen: ${pct(sourceCoverage.explicitHeight)}% explizit, ${pct(sourceCoverage.levelHeight)}% aus Etagen, ${pct(sourceCoverage.estimatedHeight)}% geschätzt · Fassadenmaterial ${pct(sourceCoverage.facadeMaterial)}% · Fassadenfarbe ${pct(sourceCoverage.facadeColor)}% · Dachform ${pct(sourceCoverage.roofShape)}% · Dachmaterial ${pct(sourceCoverage.roofMaterial)}% · Mesh-Audit ${meshAudit.checked} geschlossene Gebäudekörper, ${meshAudit.failed} auffällig, offene Kanten ${meshAudit.openEdges}, non-manifold ${meshAudit.nonManifoldEdges}, inkonsistente Normalen-/Winding-Kanten ${meshAudit.inconsistentWindingEdges}, doppelte Dreiecke ${meshAudit.duplicateTriangles}, Nullflächen ${meshAudit.degenerateTriangles}, ungültige Dreiecksindizes ${meshAudit.invalidTriangleIndices} · Fassadenprüfung ${facadeAudit.checked}, ${facadeAudit.failed} auffällig, fehlende Seiten-Dreiecke ${facadeAudit.missingTriangles} · Dach-Wand-Prüfung ${roofConnectionAudit.checked}, ${roofConnectionAudit.failed} Anschlüsse auffällig · ${skipped} übersprungen · Gebäudefehler: ${Object.entries(geometryDiagnostics).filter(([,count])=>count>0).map(([reason,count])=>reason+' '+count).join(', ')||'keine'} · Straßenfehler: ${roadIssues} · OSM-Knoten: ${junctionDiagnostics.sharedNodes} gemeinsam, ${junctionDiagnostics.sameLevelCandidates} Kreuzungskandidaten, ${junctionDiagnostics.gradeSeparated} höhengetrennt, ${junctionDiagnostics.missingNodeIds} ohne Knotennummern${result.cached?' · Cache':''} · Quelle: © OpenStreetMap-Mitwirkende`;
   document.querySelector('#status').textContent=`OSM-Daten aktiv · ${zone.label}`;loadButton.textContent='Bereich geladen';
  }catch(error){const message=signal.aborted?(signal.reason==='timeout'?'Zeitüberschreitung nach 55 Sekunden':'Import abgebrochen'):(error?.message||'Unbekannter Fehler');city.visible=true;osmBuildings.visible=false;osmRoads.visible=false;osmVegetation.visible=false;geoStatus.textContent=`${zone.label}: ${message}. Prozedurale Stadt bleibt verfügbar.`;loadButton.textContent='Erneut versuchen';}
  finally{clearTimeout(timeout);osmLoading=false;activeController=null;loadButton.disabled=false;cancelButton.disabled=true;}
