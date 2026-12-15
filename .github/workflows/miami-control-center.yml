@@ -159,6 +159,7 @@ jobs:
           VIEWPORT_NAME: ${{ matrix.viewport.name }}
           VIEWPORT_WIDTH: ${{ matrix.viewport.width }}
           VIEWPORT_HEIGHT: ${{ matrix.viewport.height }}
+          MOZ_WEBRENDER: '1'
         run: |
           node --input-type=module <<'NODE'
           import { chromium, firefox, webkit } from 'playwright';
@@ -173,6 +174,9 @@ jobs:
                 'webgl.force-enabled': true,
                 'webgl.enable-webgl2': true,
                 'webgl.software': true,
+                'webgl.disable-fail-if-major-performance-caveat': true,
+                'webgl.min_capability_mode': false,
+                'gfx.webrender.all': true,
                 'gfx.webrender.software': true,
                 'layers.acceleration.force-enabled': true
               }
