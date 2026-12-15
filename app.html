@@ -707,7 +707,7 @@ if(auditExportButton)auditExportButton.addEventListener('click',()=>{
 
 let night=false,trafficOn=true,peopleOn=true;
 function setNight(value){night=value;scene.background=new THREE.Color(value?0x08172d:0x9bc6d5);scene.fog.color.copy(scene.background);sun.intensity=value?.42:3;sun.color.set(value?0x8aa8ff:0xffe3bd);scene.children.find(o=>o.isHemisphereLight).intensity=value?.38:2;
- buildingMats.forEach(m=>m.emissive.set(value?0x111a2b:0x000000));glassMat.emissive.set(value?0x10283d:0x000000);document.querySelector('#day').classList.toggle('active',!value);document.querySelector('#night').classList.toggle('active',value);}
+document.querySelector('#day').classList.toggle('active',!value);document.querySelector('#night').classList.toggle('active',value);}
 const hudPanel=document.querySelector('#hud'),hudToggle=document.querySelector('#hudToggle');
 function setHudOpen(open){
  hudPanel.classList.toggle('hidden',!open);
@@ -733,7 +733,7 @@ function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDel
  renderer.render(scene,camera);
 }
 animate();
-// Standardmäßig echte OSM-Geometrie laden; die prozedurale Stadt bleibt bis zum erfolgreichen Import als Offline-Fallback sichtbar.
+// Standardmäßig echte OSM-Geometrie laden; bei Importfehlern bleibt die Szene bewusst ohne synthetische Platzhalter.
 if(navigator.onLine){setTimeout(()=>{if(!osmLoaded&&!osmLoading)loadOpenStreetMap();},500);}else{geoStatus.textContent='Offline: prozedurale Vorschau aktiv · Internet für reale OSM-Stadtgeometrie erforderlich';}
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();document.querySelector('#status').textContent='WebGL-Kontext verloren · Seite neu laden';diag.textContent='Diagnose: WebGL-Kontext verloren';});
 renderer.domElement.addEventListener('webglcontextrestored',()=>{document.querySelector('#status').textContent='WebGL wiederhergestellt';diag.textContent='Diagnose: WebGL wiederhergestellt';});
