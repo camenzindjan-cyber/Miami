@@ -56,6 +56,7 @@
         requestRenderMode: true, maximumRenderTimeChange: Infinity,
         terrain: new C.EllipsoidTerrainProvider()
       });
+      window.__miamiCesiumViewer = viewer;
       viewer.imageryLayers.removeAll();
       viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
         url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
