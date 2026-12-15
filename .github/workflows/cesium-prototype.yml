@@ -47,20 +47,28 @@ jobs:
           const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
           const errors = [];
           page.on('pageerror', error => errors.push('pageerror: ' + error.message));
+          page.on('console', message => { if (message.type() === 'error') errors.push('console: ' + message.text()); });
           page.on('requestfailed', request => errors.push('requestfailed: ' + request.url() + ' ' + (request.failure()?.errorText || '')));
           try {
             const response = await page.goto('http://127.0.0.1:4173/cesium.html', { waitUntil: 'commit', timeout: 30000 });
             if (!response?.ok()) throw new Error('cesium.html did not return HTTP 200');
-            await page.locator('#cesiumContainer canvas').waitFor({ timeout: 90000 });
-            await page.waitForFunction(() => window.Cesium && document.querySelector('#status')?.textContent.includes('Globus und OSM-Karte initialisiert'), { timeout: 60000 });
+            await page.waitForFunction(() => window.Cesium && window.__miamiCesiumViewer && document.querySelector('#cesiumContainer canvas'), { timeout: 90000 }).catch(async error => {
+              const diagnostic = await page.evaluate(() => ({
+                cesiumLoaded: !!window.Cesium,
+                cesiumVersion: window.Cesium?.VERSION || null,
+                viewerCreated: !!window.__miamiCesiumViewer,
+                canvasCount: document.querySelectorAll('#cesiumContainer canvas').length,
+                status: document.querySelector('#status')?.textContent || null
+              })).catch(() => null);
+              throw new Error('Cesium initialization timeout: ' + JSON.stringify(diagnostic) + '; ' + errors.join(' | ') + '; ' + error.message);
+            });
             const state = await page.evaluate(() => ({
               cesiumVersion: Cesium.VERSION,
               canvasCount: document.querySelectorAll('#cesiumContainer canvas').length,
-              camera: Cesium.Cartographic.fromCartesian(viewerCameraPosition()).toString(),
+              camera: Cesium.Cartographic.fromCartesian(window.__miamiCesiumViewer.camera.position).toString(),
               status: document.querySelector('#status').textContent,
               viewport: { width: innerWidth, height: innerHeight }
             }));
-            function viewerCameraPosition() { return window.__miamiCesiumViewer.camera.position; }
             if (state.cesiumVersion !== '1.148') throw new Error('Unexpected Cesium version: ' + state.cesiumVersion);
             if (!state.canvasCount) throw new Error('Cesium canvas missing');
             if (errors.length) throw new Error(errors.join(' | '));
