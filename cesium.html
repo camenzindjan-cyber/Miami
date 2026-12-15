@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <title>Miami 3D – Cesium-Prototyp</title>
+  <link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/Widgets/widgets.css">
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif}
+    *{box-sizing:border-box}
+    html,body,#cesiumContainer{width:100%;height:100%;margin:0;overflow:hidden;background:#071827}
+    #cesiumContainer{position:fixed;inset:0}
+    .panel{position:fixed;z-index:5;left:12px;top:max(12px,env(safe-area-inset-top));width:min(360px,calc(100vw - 24px));padding:13px 14px;border:1px solid #ffffff35;border-radius:13px;background:#071827eF;color:#eef7fc;box-shadow:0 8px 30px #0006;backdrop-filter:blur(12px)}
+    h1{font-size:17px;margin:0 0 4px}.sub{font-size:11px;color:#a9c4d4;margin-bottom:10px}
+    #status{font-size:12px;line-height:1.45;color:#aee8d5;margin-bottom:9px}
+    .token{display:flex;gap:7px}.token input{min-width:0;flex:1;padding:10px;border:1px solid #ffffff40;border-radius:8px;background:#102b40;color:#fff;font-size:13px}
+    button{padding:10px 12px;border:1px solid #ffffff40;border-radius:8px;background:#17616a;color:#fff;font-size:13px}
+    .note{font-size:10px;color:#b4c8d5;line-height:1.4;margin-top:8px}
+    @media(max-width:600px){.panel{padding:11px}.token{flex-direction:column}.token button{min-height:42px}}
+  </style>
+  <script>window.CESIUM_BASE_URL="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/";</script>
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/Cesium.js"></script>
+</head>
+<body>
+  <div id="cesiumContainer" aria-label="Interaktive 3D-Karte von Miami"></div>
+  <section class="panel">
+    <h1>MIAMI 3D · CESIUM PROTOTYP</h1>
+    <div class="sub">Geografische Testbasis · CesiumJS 1.148 · getrennt von der Three.js-Anwendung</div>
+    <div id="status" role="status" aria-live="polite">Initialisiere Globus und OpenStreetMap-Karte …</div>
+    <form id="tokenForm">
+      <div class="token">
+        <input id="ionToken" type="password" autocomplete="off" spellcheck="false" placeholder="Optional: Cesium ion Read-only Token" aria-label="Cesium ion Read-only Token">
+        <button type="submit">3D-Daten aktivieren</button>
+      </div>
+    </form>
+    <div class="note">Ohne Token: Globus, OSM-Karte und Miami-Kamerastart. Mit gültigem ion-Token: Cesium World Terrain und globale OSM-3D-Gebäude. Ein im Browser eingegebener Token bleibt nur für diese Sitzung im Arbeitsspeicher und wird nicht gespeichert.</div>
+  </section>
+  <script>
+  (() => {
+    const status = document.getElementById('status');
+    const setStatus = (message, error = false) => {
+      status.textContent = message;
+      status.style.color = error ? '#ffd0bd' : '#aee8d5';
+    };
+    if (!window.Cesium) {
+      setStatus('CesiumJS konnte nicht geladen werden. CDN-Verbindung prüfen.', true);
+      return;
+    }
+    const C = window.Cesium;
+    let viewer;
+    try {
+      viewer = new C.Viewer('cesiumContainer', {
+        animation: false, timeline: false, geocoder: false, homeButton: true,
+        sceneModePicker: false, baseLayerPicker: false, navigationHelpButton: false,
+        fullscreenButton: false, infoBox: false, selectionIndicator: false,
+        requestRenderMode: true, maximumRenderTimeChange: Infinity,
+        terrain: new C.EllipsoidTerrainProvider()
+      });
+      viewer.imageryLayers.removeAll();
+      viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        credit: '© OpenStreetMap contributors',
+        maximumLevel: 19
+      }));
+      viewer.scene.globe.enableLighting = true;
+      viewer.scene.globe.depthTestAgainstTerrain = false;
+      viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, window.matchMedia('(max-width: 700px)').matches ? 1.25 : 1.6);
+      viewer.camera.setView({
+        destination: C.Cartesian3.fromDegrees(-80.1918, 25.7617, 24000),
+        orientation: { heading: C.Math.toRadians(0), pitch: C.Math.toRadians(-55), roll: 0 }
+      });
+      viewer.scene.requestRender();
+      setStatus('Globus und OSM-Karte initialisiert. Miami ist geografisch positioniert. 3D-Terrain und Gebäude benötigen einen gültigen ion-Token.');
+    } catch (error) {
+      setStatus('Initialisierungsfehler: ' + (error?.message || error), true);
+      return;
+    }
+    document.getElementById('tokenForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const token = document.getElementById('ionToken').value.trim();
+      if (!token) {
+        setStatus('Kein Token eingegeben. Die geografische Grundkarte bleibt aktiv.', true);
+        return;
+      }
+      try {
+        setStatus('Prüfe ion-Zugriff und lade Terrain …');
+        C.Ion.defaultAccessToken = token;
+        const terrain = await C.Terrain.fromWorldTerrain();
+        viewer.terrainProvider = terrain;
+        setStatus('Terrain geladen. Lade globale OSM-3D-Gebäude …');
+        const buildings = await C.createOsmBuildingsAsync();
+        viewer.scene.primitives.add(buildings);
+        viewer.scene.requestRender();
+        setStatus('Cesium-Terrain und OSM-3D-Gebäude erfolgreich eingebunden.');
+        document.getElementById('ionToken').value = '';
+      } catch (error) {
+        setStatus('ion-Daten konnten nicht geladen werden: ' + (error?.message || error), true);
+        console.error('Cesium ion setup failed', error);
+      }
+    });
+    window.addEventListener('unhandledrejection', event => {
+      setStatus('Ladefehler: ' + (event.reason?.message || event.reason || 'Unbekannter Fehler'), true);
+    });
+  })();
+  </script>
+</body>
+</html>
