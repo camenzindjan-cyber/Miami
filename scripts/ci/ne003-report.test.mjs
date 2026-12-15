@@ -31,7 +31,7 @@ test("CSV includes per-building issues and grouped summaries", () => {
   assert.match(csv, /"issue","mesh","brickell","123"/);
   assert.match(csv, /"group","mesh","brickell","","","open_edges","1","1"/);
   assert.match(csv, /""code"":""open_edges""/);
-  assert.ok(csv.includes("\\r\\n"));
+  assert.ok(csv.includes("\r\n"));
 });
 
 test("report records complete issue detail counts", () => {
