@@ -479,7 +479,8 @@ async function fetchOsmZone(zoneKey,signal){
  async function request(query,label){
   let lastError;
   for(const endpoint of endpoints){
-   geoStatus.textContent=`${zone.label}: ${label} – ${new URL(endpoint).hostname} …`;
+   const endpointHost=endpoint.split('/')[2]||'Overpass';
+   geoStatus.textContent=`${zone.label}: ${label} – ${endpointHost} …`;
    for(const method of ['POST','GET']){
     const url=method==='GET'?endpoint+'?data='+encodeURIComponent(query):endpoint;
     // iOS Safari rejects very long GET URLs with "The string did not match the expected pattern".
@@ -491,7 +492,7 @@ async function fetchOsmZone(zoneKey,signal){
      signal.addEventListener('abort',abortAttempt,{once:true});
      try{
       const response=await fetch(url,{method,headers:method==='POST'?{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}:undefined,body:method==='POST'?'data='+encodeURIComponent(query):undefined,signal:attempt.signal,cache:'no-store'});
-      if(!response.ok)throw new Error(`${new URL(endpoint).hostname}: HTTP ${response.status}`);
+      if(!response.ok)throw new Error(`${endpointHost}: HTTP ${response.status}`);
       const data=await response.json();if(!Array.isArray(data.elements))throw new Error('Ungültiges Overpass-Datenformat');
       return data;
      }finally{clearTimeout(attemptTimer);signal.removeEventListener('abort',abortAttempt);}
