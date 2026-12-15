@@ -242,7 +242,22 @@ jobs:
                 heapMetricSupported: !!memory
               };
             });
-            if (pageErrors.length) throw new Error(pageErrors.join(' | '));
+            if (process.env.BROWSER === 'chromium' && process.env.VIEWPORT_NAME === 'mobile') {
+              await page.locator('#loadOSM').click();
+              try {
+                await page.waitForFunction(() => {
+                  const text = document.querySelector('#geoStatus')?.textContent || '';
+                  return /OSM-Gebäude|Import fehlgeschlagen|Import abgebrochen|Zeitüberschreitung/i.test(text);
+                }, { timeout: 240000 });
+              } catch {
+                const progress = await page.locator('#geoStatus').textContent().catch(() => 'kein Status verfügbar');
+                throw new Error('Vollständiger Miami-Geodatenimport blieb hängen: ' + progress);
+              }
+              const importStatus = await page.locator('#geoStatus').textContent();
+              if (!/OSM-Gebäude/.test(importStatus)) throw new Error('Miami-Geodatenimport fehlgeschlagen: ' + importStatus);
+              if (pageErrors.length) throw new Error(pageErrors.join(' | '));
+              result = { browser: process.env.BROWSER, viewport, status: 'passed', title: title.trim(), canvas: true, fullGeodataImport: true, importStatus, pageErrors, performance: performanceMetrics };
+            } else if (pageErrors.length) throw new Error(pageErrors.join(' | '));
             result = { browser: process.env.BROWSER, viewport, status: 'passed', title: title.trim(), canvas: true, pageErrors, performance: performanceMetrics };
           } catch (error) {
             result = { browser: process.env.BROWSER, viewport, status: 'failed', error: error.message, pageErrors };
